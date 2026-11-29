@@ -3,18 +3,24 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const MAX_ARQ = 10 * 1024 * 1024;
 
-// Painel lateral: no celular abre por cima (botão do topo); no computador pode ser recolhido só com ícones
+// Painel lateral: o botão do topo abre o menu por cima no celular e recolhe (só ícones) no computador
 const side = $('#side');
 if (side) {
-  const ov = $('[data-ov]'), mb = $('[data-menu]'), mini = $('[data-mini]');
-  const abre = v => { side.classList.toggle('open', v); ov.hidden = !v; mb.setAttribute('aria-expanded', String(v)); };
-  mb.onclick = () => abre(!side.classList.contains('open'));
+  const ov = $('[data-ov]'), mb = $('[data-menu]'), cel = window.matchMedia('(max-width:900px)');
+  const abre = v => { side.classList.toggle('open', v); ov.hidden = !v; if (cel.matches) mb.setAttribute('aria-expanded', String(v)); };
+  const recolhe = v => { side.classList.toggle('mini', v); if (!cel.matches) mb.setAttribute('aria-expanded', String(!v)); };
+  const ajusta = () => { abre(false); mb.setAttribute('aria-expanded', String(cel.matches ? false : !side.classList.contains('mini'))); };
+  try { if (localStorage.getItem('menu-mini') === '1') recolhe(true); } catch {}
+  ajusta();
+  (cel.addEventListener ? cel.addEventListener('change', ajusta) : cel.addListener(ajusta));
+  mb.onclick = () => {
+    if (cel.matches) return abre(!side.classList.contains('open'));
+    const v = !side.classList.contains('mini'); recolhe(v);
+    try { localStorage.setItem('menu-mini', v ? '1' : '0'); } catch {}
+  };
   ov.onclick = () => abre(false);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') abre(false); });
   side.addEventListener('click', e => { if (e.target.closest('a.ni')) abre(false); });
-  const recolhe = v => { side.classList.toggle('mini', v); mini.setAttribute('aria-expanded', String(!v)); mini.title = v ? 'Expandir menu' : 'Recolher menu'; };
-  try { if (localStorage.getItem('menu-mini') === '1') recolhe(true); } catch {}
-  mini.onclick = () => { const v = !side.classList.contains('mini'); recolhe(v); try { localStorage.setItem('menu-mini', v ? '1' : '0'); } catch {} };
 }
 
 // Editor de texto formatado

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { html, raw, fmt, limpa, sorteia, assina, confere } from './util.js';
-import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, UFS, oabOk, oabTxt, oabPartes, ufSelect } from './layout.js';
+import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
 
 const app = new Hono();
 const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
@@ -11,7 +11,6 @@ const isAdmin = (env, id) => (env.ADMIN_IDS || '').split(',').map(x => x.trim())
 const agora = () => new Date().toISOString();
 const volta = (c, url, ok, erro) => c.redirect(url + (ok ? '?ok=' + encodeURIComponent(ok) : erro ? '?erro=' + encodeURIComponent(erro) : ''), 303);
 const falha = (c, msg) => pagina(c, 'Atenção', 'Aviso', html`<div class="cd"><h2>Não foi possível concluir</h2><p>${msg}</p><button class="bs" data-back>Voltar e corrigir</button></div>`, 400);
-const UF_SIGLAS = UFS.map(x => x[0]);
 const SITUACOES = ['Em andamento', 'Julgado', 'Arquivado', 'Suspenso'];
 const STATUS = ['ativo', 'ausente', 'impedido', 'vago'];
 const TITULOS_MIN = ['DESPACHO', 'DECISÃO MONOCRÁTICA', 'DECISÃO LIMINAR', 'EXTINÇÃO SEM RESOLUÇÃO DO MÉRITO', 'OUTRO'];
@@ -108,7 +107,7 @@ app.use('*', async (c, next) => {
       // Nome exibido: o do cadastro interno (nunca o apelido do Discord, quando já houver cadastro)
       const p0 = u.perfis.find(x => !x.npc) || u.perfis[0];
       u.nome = p0 ? p0.nome : u.ministro ? u.ministro.nome : s.nome;
-      // Precisa concluir o cadastro interno (nome, OAB e UF)?
+      // Precisa concluir o cadastro interno (nome e OAB)?
       u.pendente = u.perfis.some(x => !x.npc && !oabOk(x.oab)) || (!u.ehAdmin && !u.ministro && !u.perfis.length);
       if (!u.pendente && c.req.method === 'GET' && !/^\/(upload|arquivo\/\d+\/parte)/.test(url.pathname)) { try { u.naoLidas = await contaNaoLidas(c.env.DB, u); } catch { u.naoLidas = 0; } }
     }
@@ -135,13 +134,13 @@ app.get('/auth/callback', async c => {
   const auth = { Authorization: 'Bearer ' + (await r.json()).access_token };
   const me = await (await fetch('https://discord.com/api/users/@me', { headers: auth })).json();
   const db = c.env.DB, nome = up(me.global_name || me.username), admin = isAdmin(c.env, me.id);
-  const tem = await db.prepare("SELECT (SELECT COUNT(*) FROM perfis WHERE discord_id=?) AS p, (SELECT COUNT(*) FROM ministros WHERE discord_id=?) AS m, (SELECT COUNT(*) FROM perfis WHERE discord_id=? AND npc=0 AND (oab IS NULL OR oab NOT GLOB '[0-9]*/[A-Z][A-Z]')) AS i").bind(me.id, me.id, me.id).first();
+  const tem = await db.prepare("SELECT (SELECT COUNT(*) FROM perfis WHERE discord_id=?) AS p, (SELECT COUNT(*) FROM ministros WHERE discord_id=?) AS m, (SELECT COUNT(*) FROM perfis WHERE discord_id=? AND npc=0 AND (oab IS NULL OR oab NOT GLOB '[0-9]*/[0-9][0-9][0-9][0-9]')) AS i").bind(me.id, me.id, me.id).first();
   deleteCookie(c, 'st', { path: '/' });
   // O login é o mesmo para todos e entra sempre como jogador comum (mesmo para administradores).
   if (!tem.p && !tem.m) {
     if (admin) { await entrar(c, me.id, nome, { oab: 1 }); return c.redirect('/'); }
     // Primeiro acesso: só quem tem o cargo de OAB no servidor pode se cadastrar.
-    // O cadastro em si (nome, OAB e UF) é preenchido dentro do site, em /cadastro.
+    // O cadastro em si (nome e OAB) é preenchido dentro do site, em /cadastro.
     const m = await fetch(`https://discord.com/api/users/@me/guilds/${c.env.DISCORD_GUILD_ID}/member`, { headers: auth });
     const mem = m.ok ? await m.json() : null;
     if (!mem || !(mem.roles || []).includes(c.env.DISCORD_OAB_ROLE_ID)) return falha(c, 'O cadastro está disponível apenas para quem possui o cargo de OAB no servidor.');
@@ -157,7 +156,7 @@ app.get('/dev-login', async c => {
   if (c.env.DEV_LOGIN !== '1') return c.notFound();
   const id = c.req.query('id') || '1', nome = up(c.req.query('nome') || 'USUARIO TESTE');
   if (c.req.query('pend') === '1') { await entrar(c, id, nome, { oab: 1 }); return c.redirect('/cadastro'); }
-  if (c.req.query('perfil') === '1' && !(await c.env.DB.prepare('SELECT 1 FROM perfis WHERE discord_id=?').bind(id).first())) await c.env.DB.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,0)').bind(id, nome, '1/SP').run();
+  if (c.req.query('perfil') === '1' && !(await c.env.DB.prepare('SELECT 1 FROM perfis WHERE discord_id=?').bind(id).first())) await c.env.DB.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,0)').bind(id, nome, '1/2026').run();
   await entrar(c, id, nome); return c.redirect('/');
 });
 
@@ -185,16 +184,14 @@ function dadosCadastro(c) {
 }
 app.get('/cadastro', c => {
   const d = dadosCadastro(c); if (d.ir) return d.ir;
-  return pagina(c, 'Cadastro', 'Cadastro de advogado', html`<div class="cd"><h2>Cadastro de advogado</h2><p>Para usar o PJe, conclua seu cadastro. Essas informações aparecem nos processos em que você atuar.</p><form method="post" action="/cadastro"><div class="bx"><label>Nome completo<input name="nome" required maxlength="80" autocomplete="off" style="text-transform:uppercase"></label><label>Número da OAB<input name="oab" required maxlength="8" inputmode="numeric" autocomplete="off"></label><label>Estado (UF) da OAB${ufSelect('', 'uf', '', true)}</label></div><button class="btn">Concluir cadastro</button></form></div>`);
+  return pagina(c, 'Cadastro', 'Cadastro de advogado', html`<div class="cd"><h2>Cadastro de advogado</h2><p>Para usar o PJe, conclua seu cadastro. Essas informações aparecem nos processos em que você atuar.</p><form method="post" action="/cadastro"><div class="bx"><label>Nome completo<input name="nome" required maxlength="80" autocomplete="off" style="text-transform:uppercase"></label><label>Número da OAB (número/ano)<input name="oab" required maxlength="13" placeholder="Ex.: 456/2026" pattern="\\s*\\d{1,8}\\s*/\\s*\\d{4}\\s*" title="Use o formato NÚMERO/ANO, por exemplo 456/2026" autocomplete="off"></label></div><button class="btn">Concluir cadastro</button></form></div>`);
 });
 app.post('/cadastro', async c => {
   const d = dadosCadastro(c); if (d.ir) return d.ir;
   const b = await c.req.parseBody(), db = c.env.DB;
-  const nome = up(String(b.nome || '').replace(/\s+/g, ' '), 80), num = txt(b.oab, 8), uf = txt(b.uf, 2).toUpperCase();
+  const nome = up(String(b.nome || '').replace(/\s+/g, ' '), 80), oab = oabNorm(b.oab);
   if (nome.length < 3) return falha(c, 'Informe seu nome completo.');
-  if (!/^\d{1,8}$/.test(num) || !+num) return falha(c, 'Informe o número da OAB usando apenas números.');
-  if (!UF_SIGLAS.includes(uf)) return falha(c, 'Escolha o estado (UF) da OAB.');
-  const oab = +num + '/' + uf;
+  if (!oab) return falha(c, 'Informe a OAB no formato NÚMERO/ANO, por exemplo 456/2026.');
   const dup = await db.prepare('SELECT 1 FROM perfis WHERE oab=? AND discord_id!=?').bind(oab, d.u.id).first();
   if (dup) return falha(c, `A ${oabTxt(oab)} já está cadastrada por outro usuário. Procure a administração se houver erro.`);
   if (d.inc) await db.prepare('UPDATE perfis SET nome=?,oab=? WHERE id=?').bind(nome, oab, d.inc.id).run();
@@ -441,7 +438,7 @@ app.get('/admin/ministros', async c => {
 });
 app.get('/admin/advogados', async c => {
   const perfis = (await c.env.DB.prepare('SELECT * FROM perfis ORDER BY id').all()).results;
-  return pagina(c, 'Advogados', 'Advogados', html`<div class="cd"><div class="sc"><table><tr><th>Nome</th><th>Discord (ID)</th><th>OAB</th><th>Ações</th></tr>${perfis.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.nome} ${x.npc ? tag('TEMPORÁRIO', 'k') : ''}</td><td>${x.discord_id}</td><td colspan="2"><form class="il" method="post" action="/admin/perfis/${x.id}/editar"><input name="nome" value="${x.nome}" aria-label="Nome"><input name="oab" value="${oabPartes(x.oab).n}" placeholder="Nº OAB" aria-label="Número da OAB" style="max-width:110px">${ufSelect(oabPartes(x.oab).uf, 'uf', 'max-width:200px')}<button class="bs">Salvar</button></form><form class="il" method="post" action="/admin/perfis/${x.id}/remover"><button class="bl">Remover</button></form></td></tr>`)}</table></div></div><div class="cd"><h2>Criar advogado temporário</h2><form class="il" method="post" action="/admin/perfis/novo"><input name="discord_id" placeholder="ID do Discord do jogador" aria-label="ID do Discord" required><input name="nome" placeholder="Nome do advogado" aria-label="Nome" required><input name="oab" placeholder="Nº OAB" aria-label="Número da OAB" style="max-width:110px">${ufSelect('', 'uf', 'max-width:200px')}<button class="bs">Criar advogado temporário</button></form></div>`);
+  return pagina(c, 'Advogados', 'Advogados', html`<div class="cd"><div class="sc"><table><tr><th>Nome</th><th>Discord (ID)</th><th>OAB</th><th>Ações</th></tr>${perfis.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.nome} ${x.npc ? tag('TEMPORÁRIO', 'k') : ''}</td><td>${x.discord_id}</td><td colspan="2"><form class="il" method="post" action="/admin/perfis/${x.id}/editar"><input name="nome" value="${x.nome}" aria-label="Nome"><input name="oab" value="${x.oab || ''}" placeholder="Número/ano" aria-label="OAB (número/ano)" maxlength="13" style="max-width:140px"><button class="bs">Salvar</button></form><form class="il" method="post" action="/admin/perfis/${x.id}/remover"><button class="bl">Remover</button></form></td></tr>`)}</table></div></div><div class="cd"><h2>Criar advogado temporário</h2><form class="il" method="post" action="/admin/perfis/novo"><input name="discord_id" placeholder="ID do Discord do jogador" aria-label="ID do Discord" required><input name="nome" placeholder="Nome do advogado" aria-label="Nome" required><input name="oab" placeholder="OAB (número/ano)" aria-label="OAB (número/ano)" maxlength="13" style="max-width:170px"><button class="bs">Criar advogado temporário</button></form></div>`);
 });
 app.get('/admin/log', async c => {
   const logs = (await c.env.DB.prepare('SELECT * FROM logs ORDER BY id DESC LIMIT 100').all()).results;
@@ -475,13 +472,11 @@ app.post('/admin/ministros/:id/remover', async c => {
   if (n.n) return volta(c, '/admin/ministros', null, 'Este ministro tem processos. Redistribua antes de remover (ou marque como vago).');
   await c.env.DB.prepare('DELETE FROM ministros WHERE id=?').bind(id).run(); await log(c, 'ministro removido', '#' + id); return volta(c, '/admin/ministros', 'Ministro removido.');
 });
-// OAB vinda dos formulários da administração: número + UF (vazio = sem OAB)
+// OAB vinda dos formulários da administração: NÚMERO/ANO (vazio = sem OAB)
 const oabAdmin = b => {
-  const num = txt(b.oab, 8), uf = txt(b.uf, 2).toUpperCase();
-  if (!num && !uf) return { oab: null };
-  if (!/^\d{1,8}$/.test(num) || !+num) return { erro: 'Informe o número da OAB usando apenas números.' };
-  if (!UF_SIGLAS.includes(uf)) return { erro: 'Escolha o estado (UF) da OAB.' };
-  return { oab: +num + '/' + uf };
+  if (!txt(b.oab, 20)) return { oab: null };
+  const oab = oabNorm(b.oab);
+  return oab ? { oab } : { erro: 'Informe a OAB no formato NÚMERO/ANO, por exemplo 456/2026.' };
 };
 app.post('/admin/perfis/novo', async c => {
   const b = await c.req.parseBody(), nome = up(b.nome, 80), id = txt(b.discord_id, 30); if (!nome || !id) return falha(c, 'Informe o ID do Discord e o nome.');

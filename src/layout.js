@@ -47,17 +47,18 @@ export const nomeClasse = s => { const c = classeInfo(s); return c ? c[1] : s; }
 export const polosDe = s => { const c = classeInfo(s); return c ? [c[2], c[3]] : POLO_PADRAO; };
 export const POLOS_JSON = JSON.stringify(Object.fromEntries(CLASSES.map(c => [c[0], [c[2], c[3]]])));
 
-// OAB: guardada como "NÚMERO/UF" (ex.: 456/SP) e exibida como "OAB/SP 456"
-export const UFS = [['AC','Acre'],['AL','Alagoas'],['AP','Amapá'],['AM','Amazonas'],['BA','Bahia'],['CE','Ceará'],['DF','Distrito Federal'],['ES','Espírito Santo'],['GO','Goiás'],['MA','Maranhão'],['MT','Mato Grosso'],['MS','Mato Grosso do Sul'],['MG','Minas Gerais'],['PA','Pará'],['PB','Paraíba'],['PR','Paraná'],['PE','Pernambuco'],['PI','Piauí'],['RJ','Rio de Janeiro'],['RN','Rio Grande do Norte'],['RS','Rio Grande do Sul'],['RO','Rondônia'],['RR','Roraima'],['SC','Santa Catarina'],['SP','São Paulo'],['SE','Sergipe'],['TO','Tocantins']];
-export const oabOk = o => /^\d{1,8}\/[A-Z]{2}$/.test(o || '');
-export const oabTxt = o => { const m = /^(\d+)\/([A-Z]{2})$/.exec(o || ''); return m ? `OAB/${m[2]} ${m[1]}` : o ? `OAB ${o}` : ''; };
-export const oabPartes = o => { const [n, uf] = String(o || '').split('/'); return { n: n || '', uf: uf || '' }; };
-export const ufSelect = (valor = '', nome = 'uf', estilo = '', obrig = false) => html`<select name="${nome}" aria-label="Estado (UF) da OAB" style="${estilo}" ${obrig ? raw('required') : ''}><option value=""></option>${UFS.map(([u, n]) => html`<option value="${u}" ${u === valor ? raw('selected') : ''}>${u} - ${n}</option>`)}</select>`;
+// OAB: guardada e exibida como "NÚMERO/ANO" (ex.: 456/2026). Zeros à esquerda são ignorados.
+export const oabOk = o => { const m = /^(\d{1,8})\/(\d{4})$/.exec(o || ''); return !!m && +m[1] > 0 && +m[2] >= 1900 && +m[2] <= 2100; };
+export const oabNorm = t => { const m = /^\s*(\d{1,8})\s*\/\s*(\d{4})\s*$/.exec(String(t || '')); if (!m) return null; const o = +m[1] + '/' + m[2]; return oabOk(o) ? o : null; };
+export const oabTxt = o => o ? `OAB ${o}` : '';
 
 // Número do processo sempre com no mínimo 2 dígitos: 01, 02, ... 10, 100
 export const NUM = n => String(n).padStart(2, '0');
 
-const LOGO = raw('<svg width="70" height="40" viewBox="8 8 546 314" role="img" aria-label="STF"><path fill="#fff" d="M8 8H175V49.5C175 141.5 115.1 241.7 8 253ZM8 264H20.3C83 265.5 134.8 290.3 163 321H8ZM197 8H364V49.5C364 141.5 304.1 241.7 197 253ZM197 264H209.3C272 265.5 323.8 290.3 352 321H197ZM386 8H553V49.5C553 141.5 493.1 241.7 386 253ZM386 264H398.3C461 265.5 512.8 290.3 541 321H386Z"/></svg>');
+const LOGO = raw('<img src="/logo-pje.png" width="44" height="44" alt="" />');
+// Avatar padrão (pessoa sem foto), em tons do site
+const AVATAR = raw('<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#e4ebdb"/><circle cx="20" cy="15.5" r="6.5" fill="#9fb18f"/><path d="M6.6 33.4C9 27.6 14 24.8 20 24.8s11 2.8 13.4 8.6A20 20 0 0 1 20 40a20 20 0 0 1-13.4-6.6z" fill="#9fb18f"/></svg>');
+const DISCORD = raw('<span class="dc" aria-hidden="true"></span>');
 export const tag = (t, c = 'o') => html`<span class="tg ${c}">${t}</span>`;
 const SIG = { publico: ['PÚBLICO', 'g'], segredo: ['SEGREDO DE JUSTIÇA', 'k'], absoluto: ['SIGILO ABSOLUTO', 'r'] };
 export const sigiloTag = s => tag(...(SIG[s] || SIG.segredo));
@@ -101,7 +102,7 @@ const ICONES = {
   sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
   volta: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   menu: '<path d="M3 12h18M3 6h18M3 18h18"/>',
-  recolher: '<path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/>',
+  lado: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   relogio: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
 };
 export const ico = n => raw(`<svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n] || ''}</svg>`);
@@ -133,14 +134,14 @@ export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
   const itens = itensMenu(u);
   const nav = itens.map(x => x.g ? html`<div class="sg">${x.g}</div>` : html`<a class="ni ${on(x.h) ? 'on' : ''}" href="${x.h}" title="${x.t}" ${on(x.h) ? raw('aria-current="page"') : ''}>${ico(x.i)}<span class="lb">${x.t}</span>${x.n ? html`<span class="nb" aria-label="${x.n} não lidas">${x.n > 99 ? '99+' : x.n}</span>` : ''}</a>`);
   const rodape = !u
-    ? html`<a class="ni" href="/login" title="Entrar com Discord">${ico('usuario')}<span class="lb">Entrar com Discord</span></a>`
-    : html`${u.ehAdmin && !u.admin ? html`<form method="post" action="/modo-admin/entrar"><button class="ni ad" title="Acesso administrativo">${ico('escudo')}<span class="lb">Acesso administrativo</span></button></form>` : ''}${u.admin ? html`<form method="post" action="/modo-admin/sair"><button class="ni" title="Voltar ao acesso comum">${ico('volta')}<span class="lb">Voltar ao acesso comum</span></button></form>` : ''}<a class="ni" href="/sair" title="Sair">${ico('sair')}<span class="lb">Sair</span></a>`;
+    ? html`<a class="ni" href="/login" title="Entrar">${DISCORD}<span class="lb">Entrar</span></a>`
+    : html`${u.ehAdmin && !u.admin ? html`<form method="post" action="/modo-admin/entrar"><button class="ni" title="Acesso administrativo">${ico('escudo')}<span class="lb">Acesso administrativo</span></button></form>` : ''}${u.admin ? html`<form method="post" action="/modo-admin/sair"><button class="ni" title="Voltar ao acesso comum">${ico('volta')}<span class="lb">Voltar ao acesso comum</span></button></form>` : ''}<a class="ni" href="/sair" title="Sair">${ico('sair')}<span class="lb">Sair</span></a>`;
   const oab = u && !u.admin ? (u.perfis.find(x => !x.npc && x.oab) || {}).oab : '';
-  const chip = u ? html`<div class="usr"><span class="av" aria-hidden="true">${(u.nome || '?').trim().charAt(0).toUpperCase()}</span><span class="un"><b>${u.nome}</b><small>${papel(u)}${oab ? ' · ' + oabTxt(oab) : ''}</small></span></div>` : html`<a class="bs" href="/login" style="border-color:#fff;color:#fff;background:none">Entrar com Discord</a>`;
+  const chip = u ? html`<div class="usr"><span class="av">${AVATAR}</span><span class="un"><b>${u.nome}</b><small>${papel(u)}${oab ? ' · ' + oabTxt(oab) : ''}</small></span></div>` : html`<a class="ent" href="/login" title="Entrar com o Discord">${DISCORD}Entrar</a>`;
   const ok = c.req.query('ok'), er = c.req.query('erro');
   const flash = ok ? html`<div class="msg" role="status">${ok.slice(0, 200)}</div>` : er ? html`<div class="msg er" role="alert">${er.slice(0, 200)}</div>` : '';
   const h1 = opc.h1 === undefined ? sub : opc.h1;
   const cab = html`<div class="ph0"><div class="cr">${sub === 'Início' ? 'Início' : html`<a href="/">${u ? 'Início' : 'PJe'}</a> › ${opc.crumb || sub}`}</div>${h1 ? html`<h1>${h1}</h1>` : ''}${opc.sub ? html`<p class="sb">${opc.sub}</p>` : ''}</div>`;
-  const pg = html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PJe – ${titulo}</title><link rel="stylesheet" href="/style.css"></head><body><a class="skip" href="#cj">Ir para o conteúdo</a><header class="top"><button type="button" class="mb" data-menu aria-label="Abrir menu" aria-expanded="false" aria-controls="side">${ico('menu')}</button><a class="brand" href="/" aria-label="Início">${LOGO}<span><b>PJe – Processo Judicial Eletrônico</b><small>Supremo Tribunal Federal</small></span></a><span class="sp"></span>${chip}</header><div class="shell"><div class="ov" data-ov hidden></div><nav class="side" id="side" aria-label="Menu principal">${u && u.admin ? html`<div class="modo">MODO ADMINISTRATIVO</div>` : ''}<div class="itens">${nav}</div><div class="rod">${rodape}<button type="button" class="ni mini" data-mini aria-expanded="true" title="Recolher menu">${ico('recolher')}<span class="lb">Recolher menu</span></button></div></nav><main class="main" id="cj">${cab}<div class="pg">${flash}${corpo}</div></main></div><script src="/app.js" defer></script></body></html>`;
+  const pg = html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PJe – ${titulo}</title><link rel="icon" type="image/png" href="/logo-pje.png"><link rel="stylesheet" href="/style.css"></head><body><a class="skip" href="#cj">Ir para o conteúdo</a><header class="top"><button type="button" class="mb" data-menu aria-label="Menu" aria-expanded="true" aria-controls="side" title="Menu">${ico('lado')}</button><a class="brand" href="/" aria-label="Início">${LOGO}<span><b>PJe – Processo Judicial Eletrônico</b><small>Supremo Tribunal Federal</small></span></a><span class="sp"></span>${chip}</header><div class="shell"><div class="ov" data-ov hidden></div><nav class="side" id="side" aria-label="Menu principal">${u && u.admin ? html`<div class="modo">MODO ADMINISTRATIVO</div>` : ''}<div class="itens">${nav}</div><div class="rod">${rodape}</div></nav><main class="main" id="cj">${cab}<div class="pg">${flash}${corpo}</div></main></div><script src="/app.js" defer></script></body></html>`;
   return c.html(pg.s, status);
 }
