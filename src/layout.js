@@ -57,7 +57,7 @@ export const NUM = n => String(n).padStart(2, '0');
 
 const LOGO = raw('<img src="/logo-pje.png" width="66" height="30" alt="" />');
 // Avatar padrão (pessoa sem foto), em tons do site
-const AVATAR = raw('<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#e4ebdb"/><circle cx="20" cy="15.5" r="6.5" fill="#9fb18f"/><path d="M6.6 33.4C9 27.6 14 24.8 20 24.8s11 2.8 13.4 8.6A20 20 0 0 1 20 40a20 20 0 0 1-13.4-6.6z" fill="#9fb18f"/></svg>');
+export const AVATAR = raw('<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#e4ebdb"/><circle cx="20" cy="15.5" r="6.5" fill="#9fb18f"/><path d="M6.6 33.4C9 27.6 14 24.8 20 24.8s11 2.8 13.4 8.6A20 20 0 0 1 20 40a20 20 0 0 1-13.4-6.6z" fill="#9fb18f"/></svg>');
 const DISCORD = raw('<span class="dc" aria-hidden="true"></span>');
 export const tag = (t, c = 'o') => html`<span class="tg ${c}">${t}</span>`;
 const SIG = { publico: ['PÚBLICO', 'g'], segredo: ['SEGREDO DE JUSTIÇA', 'k'], absoluto: ['SIGILO ABSOLUTO', 'r'] };
@@ -103,6 +103,7 @@ const ICONES = {
   volta: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   menu: '<path d="M3 12h18M3 6h18M3 18h18"/>',
   lado: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  sessao: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7.5 10.5l3 3 6-6"/>',
   relogio: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
 };
 export const ico = n => raw(`<svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n] || ''}</svg>`);
@@ -112,15 +113,15 @@ export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministr
 
 // Itens do painel lateral, conforme o perfil. g = título de grupo; h = destino; n = contador.
 function itensMenu(u) {
-  if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }];
+  if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (u.admin) return [
     { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
-    { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' },
+    { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' },
     { g: 'Sistema' }, { t: 'Log de auditoria', i: 'lista', h: '/admin/log' }, { t: 'Exportar backup', i: 'baixar', h: '/admin/backup' },
   ];
   if (u.pendente) return [{ t: 'Concluir cadastro', i: 'usuario', h: '/cadastro' }];
   const adv = u.perfis.length > 0, min = !!u.ministro;
-  const l = [{ g: 'Geral' }, { t: 'Início', i: 'inicio', h: '/' }, { t: 'Notificações', i: 'sino', h: '/notificacoes', n: u.naoLidas }, { t: 'Pesquisa', i: 'busca', h: '/pesquisa' }];
+  const l = [{ g: 'Geral' }, { t: 'Início', i: 'inicio', h: '/' }, { t: 'Notificações', i: 'sino', h: '/notificacoes', n: u.naoLidas }, { t: 'Pesquisa', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (adv || min) l.push({ g: min && !adv ? 'Gabinete' : 'Processos' }, { t: min && !adv ? 'Processos do gabinete' : 'Meus processos', i: 'pasta', h: '/meus' });
   if (min) l.push({ t: 'Pedidos de liminar', i: 'raio', h: '/meus?f=liminar' });
   if (adv) l.push({ t: 'Nova ação', i: 'nova', h: '/protocolar' });
@@ -130,7 +131,7 @@ function itensMenu(u) {
 
 export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
   const u = c.get('u'), caminho = new URL(c.req.url).pathname, f = c.req.query('f') || '';
-  const on = h => { const [pt, qs] = h.split('?'); return (pt === caminho || (!u && caminho === '/' && pt === '/pesquisa')) && (qs ? qs === 'f=' + f : !f); };
+  const on = h => { const [pt, qs] = h.split('?'); return (pt === caminho || (pt === '/sessoes' && caminho.startsWith('/sessoes')) || (!u && caminho === '/' && pt === '/pesquisa')) && (qs ? qs === 'f=' + f : !f); };
   const itens = itensMenu(u);
   const nav = itens.map(x => x.g ? html`<div class="sg">${x.g}</div>` : html`<a class="ni ${on(x.h) ? 'on' : ''}" href="${x.h}" title="${x.t}" ${on(x.h) ? raw('aria-current="page"') : ''}>${ico(x.i)}<span class="lb">${x.t}</span>${x.n ? html`<span class="nb" aria-label="${x.n} não lidas">${x.n > 99 ? '99+' : x.n}</span>` : ''}</a>`);
   const rodape = !u

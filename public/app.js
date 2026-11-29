@@ -227,6 +227,32 @@ document.addEventListener('click', e => {
   try { w.opener = null; } catch {}
   w.location.replace(a.href);
 });
+
+// Foto do ministro: recorta em quadrado, reduz para 256 px e envia como JPEG
+$$('input[data-foto]').forEach(inp => inp.addEventListener('change', async () => {
+  const f = inp.files[0], msg = $('.fe', inp.closest('td')); if (!f) return;
+  const erro = t => { if (msg) msg.textContent = t; inp.value = ''; };
+  try {
+    if (msg) msg.textContent = 'Enviando…';
+    const bmp = await createImageBitmap(f), lado = Math.min(bmp.width, bmp.height), N = 256;
+    const cv = document.createElement('canvas'); cv.width = cv.height = N;
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, N, N);
+    const sx = (bmp.width - lado) / 2, sy = (bmp.height - lado) * 0.15; // rosto costuma ficar no alto da foto
+    cx.drawImage(bmp, sx, sy, lado, lado, 0, 0, N, N);
+    const blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.88));
+    const b64 = await base64(blob);
+    await postJson('/admin/ministros/' + inp.dataset.foto + '/foto', b64, true);
+    location.href = '/admin/ministros?ok=' + encodeURIComponent('Foto atualizada.');
+  } catch (e) { erro(e && e.message && !/createImageBitmap|decode|source/i.test(e.message) ? e.message : 'Não foi possível usar esta imagem. Tente JPG ou PNG.'); }
+}));
+
+// Voto: o campo "acompanhar a divergência de" só aparece quando essa opção está marcada
+$$('form[data-voto]').forEach(f => {
+  const caixa = $('[data-div]', f);
+  const atualiza = () => { const r = $('input[name=tipo]:checked', f); caixa.hidden = !(r && r.value === 'acompanho_div'); };
+  f.addEventListener('change', atualiza); atualiza();
+});
+
 // Mostrar/ocultar os arquivos (submovimentações) de uma movimentação
 $$('[data-sub]').forEach(b => b.onclick = () => {
   const abre = b.getAttribute('aria-expanded') !== 'true';
