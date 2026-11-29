@@ -83,11 +83,64 @@ export function comboClasse({ valor = '', outro = true, rotulo = 'Classe', obrig
   return html`<div class="cb" ${id ? raw('id="' + id + '"') : ''} style="${estilo}" data-cb data-outro="${outro ? '1' : ''}" ${livre ? raw('data-livre="1"') : ''}><input class="cbi" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-label="${rotulo}" placeholder="${placeholder}" autocomplete="off" value="${ini}" ${obrigatorio ? raw('required') : ''}><button type="button" class="cba" tabindex="-1" aria-label="Mostrar a lista de classes"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 4.5l5 5 5-5" stroke="#1c2a21" stroke-width="2" fill="none"/></svg></button><ul class="cbl" role="listbox" hidden>${CLASSES.map(c => html`<li role="option" data-v="${c[0]}" data-n="${c[1]}">${c[1]} (${c[0]})</li>`)}${outro ? html`<li role="option" data-v="Outro" data-n="Outro">Outro</li>` : ''}</ul><input type="hidden" name="${nome}" value="${info ? valor : livre ? 'Outro' : ''}"><input type="hidden" name="${nome}_outro" value="${livre ? valor : ''}"></div>`;
 }
 
-export function pagina(c, titulo, sub, corpo, status = 200) {
-  const u = c.get('u');
-  const dir = u ? html`<span style="font-size:13px">${u.nome}</span><a class="bs" href="/meus">Meus processos</a>${u.admin ? html`<a class="bs" href="/admin">Administração</a>` : ''}<a class="bs" href="/sair">Sair</a>` : html`<a class="bs" href="/login">Entrar com Discord</a>`;
+// ---------- Ícones (traço simples, herdam a cor do texto) ----------
+const ICONES = {
+  inicio: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  sino: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  busca: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/>',
+  pasta: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  nova: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/>',
+  raio: '<path d="M13 2L3 14h9l-1 8 10-12h-9z"/>',
+  gabinete: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+  usuario: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  usuarios: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+  escudo: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  painel: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  baixar: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/>',
+  sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
+  volta: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  menu: '<path d="M3 12h18M3 6h18M3 18h18"/>',
+  recolher: '<path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/>',
+  relogio: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+};
+export const ico = n => raw(`<svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n] || ''}</svg>`);
+
+// Perfil de quem está na sessão (para o cabeçalho)
+export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministro.presidente ? 'Presidente do STF' : 'Ministro(a)') : '', u.perfis.length ? 'Advogado(a)' : ''].filter(Boolean).join(' · ') || 'Usuário';
+
+// Itens do painel lateral, conforme o perfil. g = título de grupo; h = destino; n = contador.
+function itensMenu(u) {
+  if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }];
+  if (u.admin) return [
+    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' },
+    { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' },
+    { g: 'Sistema' }, { t: 'Log de auditoria', i: 'lista', h: '/admin/log' }, { t: 'Exportar backup', i: 'baixar', h: '/admin/backup' },
+  ];
+  if (u.pendente) return [{ t: 'Concluir cadastro', i: 'usuario', h: '/cadastro' }];
+  const adv = u.perfis.length > 0, min = !!u.ministro;
+  const l = [{ g: 'Geral' }, { t: 'Início', i: 'inicio', h: '/' }, { t: 'Notificações', i: 'sino', h: '/notificacoes', n: u.naoLidas }, { t: 'Pesquisa', i: 'busca', h: '/pesquisa' }];
+  if (adv || min) l.push({ g: min && !adv ? 'Gabinete' : 'Processos' }, { t: min && !adv ? 'Processos do gabinete' : 'Meus processos', i: 'pasta', h: '/meus' });
+  if (min) l.push({ t: 'Pedidos de liminar', i: 'raio', h: '/meus?f=liminar' });
+  if (adv) l.push({ t: 'Nova ação', i: 'nova', h: '/protocolar' });
+  if (!adv && !min && u.ehAdmin) l.push({ g: 'Conta' }, { t: 'Cadastro de advogado', i: 'usuario', h: '/cadastro' });
+  return l;
+}
+
+export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
+  const u = c.get('u'), caminho = new URL(c.req.url).pathname, f = c.req.query('f') || '';
+  const on = h => { const [pt, qs] = h.split('?'); return (pt === caminho || (!u && caminho === '/' && pt === '/pesquisa')) && (qs ? qs === 'f=' + f : !f); };
+  const itens = itensMenu(u);
+  const nav = itens.map(x => x.g ? html`<div class="sg">${x.g}</div>` : html`<a class="ni ${on(x.h) ? 'on' : ''}" href="${x.h}" title="${x.t}" ${on(x.h) ? raw('aria-current="page"') : ''}>${ico(x.i)}<span class="lb">${x.t}</span>${x.n ? html`<span class="nb" aria-label="${x.n} não lidas">${x.n > 99 ? '99+' : x.n}</span>` : ''}</a>`);
+  const rodape = !u
+    ? html`<a class="ni" href="/login" title="Entrar com Discord">${ico('usuario')}<span class="lb">Entrar com Discord</span></a>`
+    : html`${u.ehAdmin && !u.admin ? html`<form method="post" action="/modo-admin/entrar"><button class="ni ad" title="Acesso administrativo">${ico('escudo')}<span class="lb">Acesso administrativo</span></button></form>` : ''}${u.admin ? html`<form method="post" action="/modo-admin/sair"><button class="ni" title="Voltar ao acesso comum">${ico('volta')}<span class="lb">Voltar ao acesso comum</span></button></form>` : ''}<a class="ni" href="/sair" title="Sair">${ico('sair')}<span class="lb">Sair</span></a>`;
+  const oab = u && !u.admin ? (u.perfis.find(x => !x.npc && x.oab) || {}).oab : '';
+  const chip = u ? html`<div class="usr"><span class="av" aria-hidden="true">${(u.nome || '?').trim().charAt(0).toUpperCase()}</span><span class="un"><b>${u.nome}</b><small>${papel(u)}${oab ? ' · ' + oabTxt(oab) : ''}</small></span></div>` : html`<a class="bs" href="/login" style="border-color:#fff;color:#fff;background:none">Entrar com Discord</a>`;
   const ok = c.req.query('ok'), er = c.req.query('erro');
   const flash = ok ? html`<div class="msg" role="status">${ok.slice(0, 200)}</div>` : er ? html`<div class="msg er" role="alert">${er.slice(0, 200)}</div>` : '';
-  const pg = html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PJe – ${titulo}</title><link rel="stylesheet" href="/style.css"></head><body><div class="hd"><div class="hi"><a href="/" style="display:flex" aria-label="Início">${LOGO}</a><div><b>PJe – Processo Judicial Eletrônico</b><br><small>Supremo Tribunal Federal – ${sub}</small></div><span class="sp"></span>${dir}</div></div><div class="wr">${flash}${corpo}</div><script src="/app.js" defer></script></body></html>`;
+  const h1 = opc.h1 === undefined ? sub : opc.h1;
+  const cab = html`<div class="ph0"><div class="cr">${sub === 'Início' ? 'Início' : html`<a href="/">${u ? 'Início' : 'PJe'}</a> › ${opc.crumb || sub}`}</div>${h1 ? html`<h1>${h1}</h1>` : ''}${opc.sub ? html`<p class="sb">${opc.sub}</p>` : ''}</div>`;
+  const pg = html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PJe – ${titulo}</title><link rel="stylesheet" href="/style.css"></head><body><a class="skip" href="#cj">Ir para o conteúdo</a><header class="top"><button type="button" class="mb" data-menu aria-label="Abrir menu" aria-expanded="false" aria-controls="side">${ico('menu')}</button><a class="brand" href="/" aria-label="Início">${LOGO}<span><b>PJe – Processo Judicial Eletrônico</b><small>Supremo Tribunal Federal</small></span></a><span class="sp"></span>${chip}</header><div class="shell"><div class="ov" data-ov hidden></div><nav class="side" id="side" aria-label="Menu principal">${u && u.admin ? html`<div class="modo">MODO ADMINISTRATIVO</div>` : ''}<div class="itens">${nav}</div><div class="rod">${rodape}<button type="button" class="ni mini" data-mini aria-expanded="true" title="Recolher menu">${ico('recolher')}<span class="lb">Recolher menu</span></button></div></nav><main class="main" id="cj">${cab}<div class="pg">${flash}${corpo}</div></main></div><script src="/app.js" defer></script></body></html>`;
   return c.html(pg.s, status);
 }

@@ -3,6 +3,20 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const MAX_ARQ = 10 * 1024 * 1024;
 
+// Painel lateral: no celular abre por cima (botão do topo); no computador pode ser recolhido só com ícones
+const side = $('#side');
+if (side) {
+  const ov = $('[data-ov]'), mb = $('[data-menu]'), mini = $('[data-mini]');
+  const abre = v => { side.classList.toggle('open', v); ov.hidden = !v; mb.setAttribute('aria-expanded', String(v)); };
+  mb.onclick = () => abre(!side.classList.contains('open'));
+  ov.onclick = () => abre(false);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') abre(false); });
+  side.addEventListener('click', e => { if (e.target.closest('a.ni')) abre(false); });
+  const recolhe = v => { side.classList.toggle('mini', v); mini.setAttribute('aria-expanded', String(!v)); mini.title = v ? 'Expandir menu' : 'Recolher menu'; };
+  try { if (localStorage.getItem('menu-mini') === '1') recolhe(true); } catch {}
+  mini.onclick = () => { const v = !side.classList.contains('mini'); recolhe(v); try { localStorage.setItem('menu-mini', v ? '1' : '0'); } catch {} };
+}
+
 // Editor de texto formatado
 $$('[data-rte]').forEach(b => {
   const ed = $('.ed', b), hid = $('input[type=hidden]', b), mn = $('.mn', b), ab = $('[data-al]', b);
