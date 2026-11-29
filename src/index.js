@@ -100,8 +100,15 @@ app.use('*', async (c, next) => {
     // Quem é administrador entra como jogador comum. O modo administrativo é outro acesso (botão no menu),
     // com a identidade do Discord (sem cadastro) e sem perfil de advogado/ministro.
     const ehAdmin = isAdmin(c.env, s.id), modo = ehAdmin && !!s.adm;
-    u = { id: s.id, nick: s.nome, nome: s.nome, ehAdmin, admin: modo, oab: !!s.oab, perfis: [], ministro: null, pendente: false, naoLidas: 0 };
-    if (!modo) {
+    u = { id: s.id, nick: s.nome, nome: s.nome, ehAdmin, admin: modo, oab: !!s.oab, perfis: [], ministro: null, pendente: false, naoLidas: 0, teste: null };
+    const como = ehAdmin && !modo && typeof s.como === 'string' ? /^(adv|min):(\d+)$/.exec(s.como) : null;
+    if (como) {
+      // Modo de teste: o administrador vê o site como um advogado ou ministro já cadastrado
+      if (como[1] === 'adv') { const x = await c.env.DB.prepare('SELECT * FROM perfis WHERE id=?').bind(+como[2]).first(); if (x) { u.perfis = [x]; u.nome = x.nome; u.teste = { tipo: 'adv', nome: x.nome }; } }
+      else { const x = await c.env.DB.prepare('SELECT * FROM ministros WHERE id=?').bind(+como[2]).first(); if (x) { u.ministro = x; u.nome = x.nome; u.teste = { tipo: 'min', nome: MIN(x.nome) }; } }
+    }
+    if (u.teste) { if (c.req.method === 'GET' && !/^\/(upload|arquivo\/)/.test(url.pathname)) { try { u.naoLidas = await contaNaoLidas(c.env.DB, u); } catch { u.naoLidas = 0; } } }
+    else if (!modo) {
       u.perfis = (await c.env.DB.prepare('SELECT * FROM perfis WHERE discord_id=?').bind(s.id).all()).results;
       u.ministro = await c.env.DB.prepare('SELECT * FROM ministros WHERE discord_id=?').bind(s.id).first();
       // Nome exibido: o do cadastro interno (nunca o apelido do Discord, quando já houver cadastro)
@@ -177,6 +184,7 @@ function dadosCadastro(c) {
   const u = c.get('u');
   if (!u) return { ir: c.redirect('/login') };
   if (u.admin) return { ir: c.redirect('/admin') };
+  if (u.teste) return { ir: c.redirect('/') };
   if (u.perfis.some(x => !x.npc && oabOk(x.oab))) return { ir: c.redirect('/meus') };
   const inc = u.perfis.find(x => !x.npc && !oabOk(x.oab)) || null;
   if (!u.ehAdmin && !u.oab && !inc) return { ir: c.redirect('/login') };
@@ -260,13 +268,13 @@ app.get('/processo/:n', async c => {
   const lista = polo => partes.filter(x => x.polo === polo).map(x => x.nome).join(' / ') || '–';
   const ands = (await db.prepare('SELECT * FROM andamentos WHERE processo_id=? ORDER BY seq DESC').bind(p.id).all()).results;
   await garanteArquivos(db);
-  const anx = (await db.prepare("SELECT x.*,f.nome AS arq_nome,f.tamanho AS arq_tam FROM anexos x LEFT JOIN arquivos f ON x.url='arquivo:'||f.id WHERE x.andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?) ORDER BY x.id").bind(p.id).all()).results;
+  const anx = (await db.prepare("SELECT x.* FROM anexos x WHERE x.andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?) ORDER BY x.id").bind(p.id).all()).results;
   const rot = rotulosDe(p.classe);
   const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${adv ? adv.nome + (adv.oab ? ' (' + oabTxt(adv.oab) + ')' : '') : '–'}</b></div></div>`;
   const eAdm = !!(u && u.admin), vazio = raw('<td></td>');
   const linhas = ands.map((a, i) => {
     const ax = anx.filter(x => x.andamento_id === a.id);
-    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${ax.length ? html`<button type="button" class="tgl" data-sub="${a.id}" aria-expanded="true" aria-label="Mostrar ou ocultar os arquivos da movimentação ${a.seq}"></button>` : ''}${a.seq}</td><td>${fmt(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${respHtml(a.responsavel)}</td>${eAdm ? html`<td class="ac"><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${ax.map((x, j) => html`<tr class="sub" data-m="${a.id}"><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener">${x.titulo}</a>${x.arq_nome ? html` <small class="fn">${x.arq_nome} · ${tamanhoTxt(x.arq_tam)}</small>` : ''}` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
+    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${ax.length ? html`<button type="button" class="tgl" data-sub="${a.id}" aria-expanded="true" aria-label="Mostrar ou ocultar os arquivos da movimentação ${a.seq}"></button>` : ''}${a.seq}</td><td>${fmt(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${respHtml(a.responsavel)}</td>${eAdm ? html`<td class="ac"><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${ax.map((x, j) => html`<tr class="sub" data-m="${a.id}"><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
   });
   // Ferramentas por perfil
   const eRel = u && u.ministro && (u.ministro.id === p.relator_id);
@@ -291,6 +299,7 @@ app.post('/processo/:n/sigilo', async c => {
   const nome = { publico: 'PÚBLICO', segredo: 'SEGREDO DE JUSTIÇA', absoluto: 'SIGILO ABSOLUTO' }[nivel];
   await db.batch([db.prepare('UPDATE processos SET sigilo=? WHERE id=?').bind(nivel, p.id), mov(db, p.id, 'NÍVEL DE SIGILO ALTERADO', 'Novo nível: ' + nome + '.', 'SISTEMA PJe')]);
   if (u.admin) await log(c, 'sigilo', `${p.classe} ${NUM(p.numero)}: ${nome}`);
+  await logTeste(c, 'sigilo', `${p.classe} ${NUM(p.numero)}: ${nome}`);
   return volta(c, '/processo/' + n, 'Nível de sigilo alterado.');
 });
 app.post('/processo/:n/movimentar', async c => {
@@ -312,6 +321,7 @@ app.post('/processo/:n/movimentar', async c => {
   const anx = await anexosDe(c, b);
   const r = { id: (await mov(db, p.id, titulo, desc, resp, limpa(b.conteudo || '')).run()).meta.last_row_id };
   const ax = salvaAnexos(db, r.id, anx); if (ax.length) await db.batch(ax);
+  await logTeste(c, 'movimentou', `${p.classe} ${NUM(p.numero)}: ${titulo}`);
   if (u.admin) await log(c, 'movimentou', `${p.classe} ${NUM(p.numero)}: ${titulo} (como ${resp.replace('|', ', ')})`);
   return volta(c, '/processo/' + n, 'Movimentação lançada.');
 });
@@ -358,7 +368,6 @@ async function arquivoDoProcesso(c, id) {
   const db = c.env.DB; await garanteArquivos(db);
   return db.prepare("SELECT f.nome AS arq_nome, f.mime, f.tamanho, a.titulo AS anexo_titulo, p.* FROM arquivos f JOIN anexos a ON a.url='arquivo:'||f.id JOIN andamentos d ON d.id=a.andamento_id JOIN processos p ON p.id=d.processo_id WHERE f.id=? AND f.completo=1").bind(id).first();
 }
-const tamanhoTxt = n => n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
 app.get('/arquivo/:id', async c => {
   const u = c.get('u'), id = parseInt(c.req.param('id'), 10);
   const r = await arquivoDoProcesso(c, id);
@@ -367,7 +376,10 @@ app.get('/arquivo/:id', async c => {
   const m = r.mime, pdf = m === 'application/pdf', n = nPartes(r.tamanho), db = c.env.DB;
   // O que o navegador sabe mostrar abre na hora; o resto é baixado.
   const inline = pdf || /^(image\/(jpeg|png|gif|webp)|text\/plain|audio\/|video\/)/.test(m);
-  const ascii = r.arq_nome.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(r.arq_nome) || [''])[0];
+  const nomeBase = String(r.anexo_titulo || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || r.arq_nome.replace(/\.[^.]+$/, '');
+  const nomeArq = ext && nomeBase.toLowerCase().endsWith(ext.toLowerCase()) ? nomeBase : nomeBase + ext;
+  const ascii = nomeArq.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
   let i = 0;
   const corpo = new ReadableStream({
     async pull(ctrl) {
@@ -382,7 +394,7 @@ app.get('/arquivo/:id', async c => {
     },
   });
   c.set('semcsp', true);
-  const h = { 'Content-Type': m, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(r.arq_nome)}`, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' };
+  const h = { 'Content-Type': m, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(nomeArq)}`, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' };
   if (!pdf) h['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
   return new Response(corpo, { headers: h });
 });
@@ -434,12 +446,47 @@ app.post('/protocolar', async c => {
     rel ? mov(db, p.id, 'DISTRIBUÍDO POR SORTEIO', 'Relator(a): ' + MIN(rel.nome) + '.', 'SISTEMA PJe') : mov(db, p.id, 'AGUARDANDO DISTRIBUIÇÃO', 'Não há ministros ativos para o sorteio.', 'SISTEMA PJe'),
     ...(rel ? [mov(db, p.id, 'CONCLUSOS AO(À) RELATOR(A)', null, 'SISTEMA PJe')] : []),
   ]);
+  await logTeste(c, 'protocolou', `${classe} ${NUM(p.numero)}`);
   return volta(c, '/processo/' + p.numero, `Processo ${classe} ${NUM(p.numero)} protocolado.`);
 });
 
 // ---------- Administração ----------
-const adm = async (c, next) => { const u = c.get('u'); if (u && u.admin) return next(); if (u && u.ehAdmin) return falha(c, 'Entre no modo administrativo pelo botão “Acesso administrativo” do menu lateral.'); return c.text('Acesso restrito à administração.', 403); };
+const adm = async (c, next) => { const u = c.get('u'); if (u && u.admin) return next(); if (u && u.teste) return falha(c, 'Saia do modo de teste (botão no menu lateral) para acessar a administração.'); if (u && u.ehAdmin) return falha(c, 'Entre no modo administrativo pelo botão “Acesso administrativo” do menu lateral.'); return c.text('Acesso restrito à administração.', 403); };
 app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/andamento/:id/excluir', adm);
+// ---------- Modo de teste: o administrador vê o site como advogado ou ministro ----------
+const ADV_TESTE = 'teste-advogado';
+app.get('/admin/teste', async c => {
+  const db = c.env.DB;
+  const perfis = (await db.prepare('SELECT * FROM perfis ORDER BY npc DESC, nome').all()).results;
+  const mins = (await db.prepare('SELECT * FROM ministros ORDER BY presidente DESC, nome').all()).results;
+  const temTeste = perfis.some(x => x.discord_id === ADV_TESTE);
+  return pagina(c, 'Modo de teste', 'Modo de teste', html`<div class="cd"><h2>Ver como advogado</h2><p>Abre o site exatamente como o advogado escolhido o vê: menu, processos, protocolo de ação e petições.</p><form class="il" method="post" action="/admin/teste/entrar"><input type="hidden" name="tipo" value="adv"><select name="id" aria-label="Advogado">${temTeste ? '' : html`<option value="novo">Advogado de teste (criar agora)</option>`}${perfis.map(x => html`<option value="${x.id}">${x.nome}${x.oab ? ' (' + oabTxt(x.oab) + ')' : ''}${x.discord_id === ADV_TESTE ? ' – teste' : ''}</option>`)}</select><button class="btn">Entrar como advogado</button></form></div>
+<div class="cd"><h2>Ver como ministro</h2><p>Abre o site como o ministro escolhido o vê: processos do gabinete, pedidos de liminar, despachos, decisões e nível de sigilo.</p>${mins.length ? html`<form class="il" method="post" action="/admin/teste/entrar"><input type="hidden" name="tipo" value="min"><select name="id" aria-label="Ministro">${mins.map(m => html`<option value="${m.id}">${MIN(m.nome)}${m.presidente ? ' (presidente)' : ''}</option>`)}</select><button class="btn">Entrar como ministro</button></form>` : html`<p class="vazio">Nenhum ministro cadastrado. Cadastre um em <a href="/admin/ministros">Ministros</a>.</p>`}</div>
+<div class="cd"><p class="nt"><b>Atenção:</b> no modo de teste o que você fizer (protocolar, peticionar, lançar decisão, mudar sigilo) é gravado de verdade, em nome da pessoa escolhida, e fica no log de auditoria com a sua identidade. Para não misturar com dados reais, prefira o “Advogado de teste”.</p></div>`, 200, { sub: 'Entre como advogado ou ministro para conferir como o site aparece para eles.' });
+});
+app.post('/admin/teste/entrar', async c => {
+  const u = c.get('u'), b = await c.req.parseBody(), db = c.env.DB;
+  let tipo = b.tipo === 'min' ? 'min' : 'adv', id = parseInt(b.id, 10), nome;
+  if (tipo === 'adv') {
+    if (b.id === 'novo') {
+      const ex = await db.prepare('SELECT * FROM perfis WHERE discord_id=?').bind(ADV_TESTE).first();
+      id = ex ? ex.id : (await db.prepare("INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,1) RETURNING id").bind(ADV_TESTE, 'ADVOGADO TESTE', '999999/2026').first()).id;
+      nome = 'ADVOGADO TESTE';
+    } else { const x = await db.prepare('SELECT nome FROM perfis WHERE id=?').bind(id).first(); nome = x && x.nome; }
+  } else { const x = await db.prepare('SELECT nome FROM ministros WHERE id=?').bind(id).first(); nome = x && x.nome; }
+  if (!nome || !Number.isFinite(id)) return falha(c, 'Pessoa não encontrada.');
+  await entrar(c, u.id, u.nick, { oab: u.oab ? 1 : 0, como: tipo + ':' + id });
+  await log(c, 'modo de teste', `entrou como ${tipo === 'adv' ? 'advogado' : 'ministro'}: ${nome}`);
+  return c.redirect('/', 303);
+});
+app.post('/modo-teste/sair', async c => {
+  const u = c.get('u'); if (!u || !u.ehAdmin) return c.text('Acesso negado.', 403);
+  await entrar(c, u.id, u.nick, { oab: u.oab ? 1 : 0, adm: 1 });
+  return c.redirect('/admin/teste', 303);
+});
+// Ações feitas no modo de teste ficam registradas
+const logTeste = (c, acao, det) => c.get('u').teste ? log(c, 'teste: ' + acao, `${c.get('u').teste.nome} — ${det || ''}`) : null;
+
 app.get('/admin', async c => {
   const db = c.env.DB, u = c.get('u');
   const n = await db.prepare("SELECT (SELECT COUNT(*) FROM processos) AS p, (SELECT COUNT(*) FROM processos WHERE situacao='Em andamento') AS a, (SELECT COUNT(*) FROM ministros) AS m, (SELECT COUNT(*) FROM perfis) AS v").first();

@@ -99,7 +99,6 @@ $$('[data-addlink]').forEach(btn => {
 });
 
 // Anexos: arquivo (enviado em partes; fica pronto antes de protocolar/lançar)
-const tam = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
 const base64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(new Error('Não foi possível ler o arquivo.')); r.readAsDataURL(f); });
 const postJson = async (url, body, txt) => {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': txt ? 'text/plain' : 'application/json' }, body: txt ? body : JSON.stringify(body) });
@@ -122,7 +121,7 @@ async function envia(f, d) {
     await postJson('/upload/' + ini.id + '/fim', {});
     url.value = 'arquivo:' + ini.id; d.dataset.estado = 'ok';
     if (!tt.value.trim()) tt.value = f.name.replace(/\.[^.]+$/, '');
-    st.textContent = f.name + ' (' + tam(f.size) + ') – enviado';
+    st.textContent = 'Arquivo enviado';
   } catch (e) { d.dataset.estado = 'erro'; st.textContent = e.message; }
 }
 $$('[data-addfile]').forEach(btn => {
@@ -218,6 +217,16 @@ if (tp) {
 }
 $$('[data-back]').forEach(b => b.onclick = () => history.back());
 
+// Arquivo: abre sempre em outra guia, nunca na guia atual (a guia aberta pela própria página, antes de carregar o arquivo)
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[data-arq]');
+  if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const w = window.open('about:blank', '_blank');
+  if (!w) return; // bloqueado: deixa o link abrir normalmente (target="_blank")
+  e.preventDefault();
+  try { w.opener = null; } catch {}
+  w.location.replace(a.href);
+});
 // Mostrar/ocultar os arquivos (submovimentações) de uma movimentação
 $$('[data-sub]').forEach(b => b.onclick = () => {
   const abre = b.getAttribute('aria-expanded') !== 'true';

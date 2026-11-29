@@ -154,3 +154,5 @@ a.bs .ic,a.btn .ic{flex:none}
   .pq>*{flex:1 1 100%!important;width:100%!important;min-width:0!important;border-right:0!important;border-bottom:1px solid #cfd8d1!important}
   .pq>.btn{border-bottom:0!important}
 }
+
+.tst{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff4d6;border:1px solid #c79a1b;border-radius:6px;padding:10px 14px;margin-bottom:16px}.tst form{margin:0}
