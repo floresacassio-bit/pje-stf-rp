@@ -23,6 +23,34 @@ if (side) {
   side.addEventListener('click', e => { if (e.target.closest('a.ni')) abre(false); });
 }
 
+// Texto colado: mantém só negrito, itálico, sublinhado, listas, parágrafos e alinhamento
+const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function limpaHtml(h) {
+  const doc = new DOMParser().parseFromString(h, 'text/html');
+  const peso = v => v === 'bold' || v === 'bolder' || +v >= 600;
+  const anda = no => {
+    let o = '';
+    for (const c of no.childNodes) {
+      if (c.nodeType === 3) { o += esc(c.nodeValue); continue; }
+      if (c.nodeType !== 1) continue;
+      const t = c.tagName, st = c.style, dentro = anda(c);
+      if (['STYLE', 'SCRIPT', 'HEAD', 'TITLE', 'META', 'LINK'].includes(t)) continue;
+      if (t === 'BR') { o += '<br>'; continue; }
+      let tags = [];
+      if (t === 'B' || t === 'STRONG') tags = st.fontWeight && !peso(st.fontWeight) ? [] : ['b'];
+      else if (t === 'I' || t === 'EM') tags = st.fontStyle === 'normal' ? [] : ['i'];
+      else if (t === 'U') tags = ['u'];
+      else if (t === 'SPAN') tags = [peso(st.fontWeight) && 'b', st.fontStyle === 'italic' && 'i', /underline/.test(st.textDecoration + st.textDecorationLine) && 'u'].filter(Boolean);
+      else if (/^H[1-6]$/.test(t)) tags = ['p', 'b'];
+      else if (t === 'P' || t === 'DIV') tags = [/^(left|center|right|justify)$/.test(st.textAlign) ? t.toLowerCase() + ' style="text-align:' + st.textAlign + '"' : t.toLowerCase()];
+      else if (['UL', 'OL', 'LI'].includes(t)) tags = [t.toLowerCase()];
+      o += tags.map(x => '<' + x + '>').join('') + dentro + tags.reverse().map(x => '</' + x.split(' ')[0] + '>').join('');
+    }
+    return o;
+  }
+  return anda(doc.body);
+}
+
 // Editor de texto formatado
 $$('[data-rte]').forEach(b => {
   const ed = $('.ed', b), hid = $('input[type=hidden]', b), mn = $('.mn', b), ab = $('[data-al]', b);
@@ -34,6 +62,12 @@ $$('[data-rte]').forEach(b => {
     ab.addEventListener('mousedown', e => e.preventDefault());
     ab.addEventListener('click', () => { mn.hidden = !mn.hidden; ab.setAttribute('aria-expanded', String(!mn.hidden)); });
   }
+  ed.addEventListener('paste', e => {
+    const cd = e.clipboardData; if (!cd) return;
+    e.preventDefault();
+    const h = cd.getData('text/html');
+    if (h) document.execCommand('insertHTML', false, limpaHtml(h)); else document.execCommand('insertText', false, cd.getData('text/plain'));
+  });
   const f = b.closest('form'); if (f) f.addEventListener('submit', () => { hid.value = ed.innerHTML; });
 });
 
@@ -184,51 +218,12 @@ if (tp) {
 }
 $$('[data-back]').forEach(b => b.onclick = () => history.back());
 
-// Visualizador interno de arquivos
-const visor = $('#visor');
-if (visor) {
-  const { id, tipo, mime, nome } = visor.dataset, n = +visor.dataset.partes;
-  let dados;
-  const carrega = async () => {
-    if (dados) return dados;
-    const partes = [];
-    for (let i = 0; i < n; i++) {
-      const r = await fetch('/arquivo/' + id + '/parte/' + i);
-      if (!r.ok) throw new Error('Não foi possível carregar o arquivo.');
-      partes.push(await r.text());
-    }
-    const bin = atob(partes.join('')), u8 = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    return (dados = u8);
-  };
-  const blobUrl = async () => URL.createObjectURL(new Blob([await carrega()], { type: mime }));
-  $('[data-baixar]').onclick = async e => {
-    const b = e.currentTarget; b.disabled = true;
-    try { const a = document.createElement('a'); a.href = await blobUrl(); a.download = nome; document.body.append(a); a.click(); a.remove(); }
-    catch (er) { alert(er.message); }
-    b.disabled = false;
-  };
-  const msg = t => { visor.replaceChildren(Object.assign(document.createElement('p'), { textContent: t })); };
-  (async () => {
-    try {
-      if (tipo === 'out') return msg('Este tipo de arquivo não tem visualização. Use o botão Baixar.');
-      if (tipo === 'img') { const i = Object.assign(document.createElement('img'), { src: await blobUrl(), alt: nome, className: 'vimg' }); return visor.replaceChildren(i); }
-      if (tipo === 'txt') { const p = Object.assign(document.createElement('pre'), { className: 'vtxt', textContent: new TextDecoder().decode(await carrega()) }); return visor.replaceChildren(p); }
-      if (tipo === 'aud' || tipo === 'vid') { const m = Object.assign(document.createElement(tipo === 'aud' ? 'audio' : 'video'), { src: await blobUrl(), controls: true, className: 'vimg' }); return visor.replaceChildren(m); }
-      // PDF: leitor embutido (funciona também no celular)
-      const bytes = await carrega();
-      const pdfjs = await import('/pdfjs/pdf.min.js');
-      pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.js';
-      const doc = await pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-      visor.replaceChildren();
-      for (let i = 1; i <= doc.numPages; i++) {
-        const pg = await doc.getPage(i), larg = Math.max(visor.clientWidth, 280), v1 = pg.getViewport({ scale: 1 });
-        const esc = Math.min(larg / v1.width, 2), dpr = window.devicePixelRatio || 1, vp = pg.getViewport({ scale: esc * dpr });
-        const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.className = 'vpg'; cv.style.width = Math.floor(v1.width * esc) + 'px';
-        visor.append(cv);
-        await pg.render({ canvasContext: cv.getContext('2d'), canvas: cv, viewport: vp }).promise;
-      }
-    } catch (er) { msg('Não foi possível exibir este arquivo aqui. Use o botão Baixar. (' + er.message + ')'); }
-  })();
-}
+// Mostrar/ocultar os arquivos (submovimentações) de uma movimentação
+$$('[data-sub]').forEach(b => b.onclick = () => {
+  const abre = b.getAttribute('aria-expanded') !== 'true';
+  b.setAttribute('aria-expanded', String(abre));
+  $$('tr[data-m="' + b.dataset.sub + '"]').forEach(r => { r.hidden = !abre; });
+});
+// Confirmação antes de enviar formulários marcados com data-confirma (ex.: excluir movimentação)
+$$('form[data-confirma]').forEach(f => f.addEventListener('submit', e => { if (!confirm(f.dataset.confirma)) e.preventDefault(); }));
 })();

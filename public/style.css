@@ -4,7 +4,7 @@ body{margin:0;font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans
 .skip{position:absolute;left:-999px;top:0;background:#fff;color:var(--v);padding:8px 12px;z-index:100}.skip:focus{left:8px;top:8px}
 .top{position:sticky;top:0;z-index:30;height:var(--h);box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:0 20px 0 10px;background:#fff;color:var(--tx);border-bottom:1px solid var(--linha)}
 .brand{display:flex;align-items:center;gap:12px;color:var(--v);text-decoration:none;min-width:0}
-.brand img{width:44px;height:44px;flex:none;display:block}
+.brand img{height:30px;width:auto;flex:none;display:block}
 .brand span{display:flex;flex-direction:column;line-height:1.2;min-width:0}.brand b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.brand small{font-size:12px;color:var(--mudo)}
 .sp{flex:1}
 .mb{display:inline-flex;flex:none;background:none;border:0;color:var(--v);width:44px;height:44px;border-radius:6px;align-items:center;justify-content:center;cursor:pointer}
@@ -68,6 +68,7 @@ tr.z td{background:#f1f5ec}
 .tt.on{border-color:#2c4d1a;color:#2c4d1a;font-weight:700}
 label{display:block;font-size:12px;font-weight:600;margin-bottom:10px}
 input,select,textarea{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;border:1px solid #8d9b83;border-radius:4px;font:inherit;background:#fff;min-height:44px}
+select{-webkit-appearance:none;appearance:none;padding-right:48px;cursor:pointer;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M2 4.5l5 5 5-5' stroke='%231c2a21' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat right 18px center}
 .gr{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 16px}
 .nt{font-size:12px;color:#445;margin:0 0 16px}
 .tbn{background:none;border:0;min-width:44px;min-height:44px;border-radius:4px;font:inherit;font-size:16px;color:#1c2a21;display:inline-flex;align-items:center;justify-content:center}
@@ -80,7 +81,7 @@ input,select,textarea{display:block;width:100%;box-sizing:border-box;margin-top:
 a{color:#2c4d1a}a.bs,a.btn{display:inline-flex;align-items:center;text-decoration:none}a.btn{color:#fff}
 .ed{min-height:110px;padding:10px;outline:none;border-radius:0 0 4px 4px}.ed:focus{box-shadow:inset 0 0 0 2px #2c4d1a}
 .al{position:relative;margin-left:6px}.mn{position:absolute;left:0;top:46px;z-index:2;display:flex;gap:2px;padding:4px;background:#fff;border:1px solid #d3dbc9;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
-summary{cursor:pointer;color:#2c4d1a;font-weight:600;min-height:32px}.ct{padding:6px 0}.ct p,.ct div{margin:0 0 6px}
+summary{cursor:pointer;color:#2c4d1a;font-weight:600;min-height:32px}.ct{padding:6px 0}.ct p,.ct div{margin:0 0 6px}.ct ol,.ct ul{margin:0 0 6px;padding-left:26px}.ct li p{margin:0 0 4px}
 .msg{background:#e4ecdc;border:1px solid #3f6d28;border-radius:6px;padding:10px 14px;margin-bottom:16px}.msg.er{background:#f8e5e4;border-color:#a12622}
 form.il{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}form.il select,form.il input{width:auto;margin:0}
 .fx{display:flex;gap:8px;align-items:flex-start}.fx input{flex:1}.fx button{margin-top:4px}
@@ -95,10 +96,10 @@ details.mm[open]>summary::before{content:'\2013'}
 .fn{color:#556;font-size:11px}
 /* Campo de classe com busca */
 .cb{position:relative;display:flex;align-items:center;margin-top:4px;background:#fff;border:1px solid #8d9b83;border-radius:4px}
-.cb .cbi{margin:0;border:0;border-radius:0;padding-right:36px;min-width:0;flex:1}
+.cb .cbi{margin:0;border:0;border-radius:0;padding-right:52px;min-width:0;flex:1}
 .cb:focus-within{outline:2px solid #2c4d1a;outline-offset:-1px}
 .cb .cbi:focus{outline:none}
-.cba{position:absolute;right:0;top:0;bottom:0;width:36px;background:none;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.cba{position:absolute;right:0;top:0;bottom:0;width:50px;background:none;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .cbl{position:absolute;left:0;right:0;top:100%;z-index:5;max-height:260px;overflow:auto;margin:2px 0 0;padding:4px 0;list-style:none;background:#fff;border:1px solid #8d9b83;border-radius:4px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
 .cbl li{padding:9px 12px;cursor:pointer;font-size:14px;font-weight:400}
 .cbl li:hover,.cbl li.on{background:#e4ecdc}
@@ -109,10 +110,16 @@ details.mm[open]>summary::before{content:'\2013'}
 .lk input[name=anexo_url]:not([type=hidden]){flex:2 1 260px}
 .arq .st{flex:2 1 220px;font-size:12px;color:#445}
 .arq[data-estado=erro] .st{color:#a12622;font-weight:600}
-/* Visualizador */
-.vimg{max-width:100%;height:auto;display:block;margin:0 auto}
-.vpg{display:block;margin:0 auto 12px;max-width:100%;border:1px solid #d3dbc9;background:#fff}
-.vtxt{white-space:pre-wrap;word-break:break-word;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:0}
+/* Movimentações com arquivos: cada arquivo é uma submovimentação (2.1, 2.2...) */
+td.sq{white-space:nowrap;width:1%}
+td.ac{padding-top:0;padding-bottom:0}
+tr.sub td{background:#f8faf5;border-top:1px dashed #e3e8dc;padding-top:7px;padding-bottom:7px}
+tr.sub td.sq{padding-left:42px;color:var(--mudo)}
+tr.sub td a{font-weight:600}
+.tgl{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:-6px 6px -6px -8px;padding:0;background:none;border:0;cursor:pointer;vertical-align:middle}
+.tgl::before{content:'\2013';display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;border:1px solid #6a7a6e;border-radius:2px;background:#fff;color:#2c4d1a;font:700 12px/1 Arial,sans-serif}
+.tgl[aria-expanded=false]::before{content:'+'}
+.tgl:focus-visible{outline:2px solid var(--v);outline-offset:-2px;border-radius:4px}
 
 /* ===== Cartões, tabelas e painéis ===== */
 .cd{background:#fff;border:1px solid var(--linha);border-radius:6px;padding:20px;margin-bottom:20px}
@@ -142,3 +149,8 @@ a.sx:hover{border-color:var(--v7);box-shadow:0 1px 6px rgba(44,77,26,.15)}
 a.bs,a.btn,.bs,.btn{gap:8px}
 a.bs .ic,a.btn .ic{flex:none}
 @media(max-width:900px){.brand b{white-space:normal;font-size:13px;line-height:1.15}}
+/* Barra de pesquisa no celular: um campo por linha, sem divisória solta */
+@media(max-width:700px){
+  .pq>*{flex:1 1 100%!important;width:100%!important;min-width:0!important;border-right:0!important;border-bottom:1px solid #cfd8d1!important}
+  .pq>.btn{border-bottom:0!important}
+}

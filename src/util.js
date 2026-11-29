@@ -6,18 +6,48 @@ export const esc = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(esc).j
 export const html = (s, ...v) => new Raw(s.reduce((a, x, i) => a + x + (i < v.length ? esc(v[i]) : ''), ''));
 export const fmt = iso => iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '';
 
-// Limpeza do texto formatado: só tags simples são mantidas
+// Limpeza do texto formatado: só tags simples são mantidas.
+// Aceita o que vem de Google Docs/Word: remove comentários, estilos e scripts, e converte
+// <span style="font-weight:700"> em <b>, etc. (usa uma pilha para fechar cada tag no lugar certo).
 const OK = new Set(['b', 'strong', 'i', 'em', 'u', 'p', 'div', 'br', 'ul', 'ol', 'li', 'span']);
+const VAZIAS = new Set(['img', 'hr', 'input', 'wbr', 'col', 'area', 'embed', 'source', 'track', 'meta', 'link', 'base']);
+const lixo = t => t
+  .replace(/<!--[\s\S]*?-->/g, '').replace(/<!--[\s\S]*$/, '')
+  .replace(/&lt;!--[\s\S]*?--&gt;/g, '') // comentário que já tinha sido gravado como texto
+  .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '').replace(/<\?[\s\S]*?\?>/g, '').replace(/<!doctype[^>]*>/gi, '')
+  .replace(/<(style|script|head|title|xml|template)\b[\s\S]*?<\/\1\s*>/gi, '');
+const estilo = (attrs, k) => { const m = new RegExp('(?:^|[\\s;"\'])' + k + '\\s*:\\s*([^;"\']+)', 'i').exec(attrs); return m ? m[1].trim().toLowerCase() : ''; };
+const negrito = v => /^(bold|bolder|[6-9]00)$/.test(v);
+// Tags de saída (na ordem em que abrem) para uma tag de entrada
+function traduz(tag, attrs) {
+  const fw = estilo(attrs, 'font-weight'), fs = estilo(attrs, 'font-style'), td = estilo(attrs, 'text-decoration(?:-line)?');
+  if (tag === 'b' || tag === 'strong') return fw && !negrito(fw) ? [] : ['b'];
+  if (tag === 'i' || tag === 'em') return fs === 'normal' ? [] : ['i'];
+  if (tag === 'u') return ['u'];
+  if (tag === 'span') return [negrito(fw) && 'b', fs === 'italic' && 'i', td.includes('underline') && 'u'].filter(Boolean);
+  if (/^h[1-6]$/.test(tag)) return ['p', 'b'];
+  if (tag === 'p' || tag === 'div') { const a = estilo(attrs, 'text-align'); return [/^(left|center|right|justify)$/.test(a) ? `${tag} style="text-align:${a}"` : tag]; }
+  return OK.has(tag) ? [tag] : [];
+}
 export function limpa(s = '') {
-  return String(s).slice(0, 50000).replace(/<(\/?)([a-zA-Z0-9]+)([^>]*)>|([<>])/g, (m, sl, tag, attrs, lone) => {
+  const pilha = [], fecha = e => e.out.slice().reverse().map(x => `</${x.split(' ')[0]}>`).join('');
+  let r = String(lixo(String(s).slice(0, 50000))).replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>|([<>])/g, (m, sl, tag, attrs, lone) => {
     if (lone) return lone === '<' ? '&lt;' : '&gt;';
     tag = tag.toLowerCase();
-    if (!OK.has(tag)) return '';
-    if (sl) return `</${tag}>`;
-    if (tag === 'br') return '<br>';
-    const a = /text-align:\s*(left|center|right|justify)/i.exec(attrs);
-    return a && (tag === 'p' || tag === 'div') ? `<${tag} style="text-align:${a[1].toLowerCase()}">` : `<${tag}>`;
+    if (tag === 'br') return sl ? '' : '<br>';
+    if (sl) {
+      let k = pilha.length - 1; while (k >= 0 && pilha[k].t !== tag) k--;
+      if (k < 0) return '';
+      let o = ''; while (pilha.length > k) o += fecha(pilha.pop());
+      return o;
+    }
+    if (VAZIAS.has(tag) || /\/\s*$/.test(attrs)) return '';
+    const out = pilha.length < 60 ? traduz(tag, attrs) : [];
+    pilha.push({ t: tag, out });
+    return out.map(x => `<${x}>`).join('');
   });
+  while (pilha.length) r += fecha(pilha.pop());
+  return r;
 }
 export const sorteia = a => a[crypto.getRandomValues(new Uint32Array(1))[0] % a.length];
 

@@ -109,12 +109,12 @@ app.use('*', async (c, next) => {
       u.nome = p0 ? p0.nome : u.ministro ? u.ministro.nome : s.nome;
       // Precisa concluir o cadastro interno (nome e OAB)?
       u.pendente = u.perfis.some(x => !x.npc && !oabOk(x.oab)) || (!u.ehAdmin && !u.ministro && !u.perfis.length);
-      if (!u.pendente && c.req.method === 'GET' && !/^\/(upload|arquivo\/\d+\/parte)/.test(url.pathname)) { try { u.naoLidas = await contaNaoLidas(c.env.DB, u); } catch { u.naoLidas = 0; } }
+      if (!u.pendente && c.req.method === 'GET' && !/^\/(upload|arquivo\/)/.test(url.pathname)) { try { u.naoLidas = await contaNaoLidas(c.env.DB, u); } catch { u.naoLidas = 0; } }
     }
   }
   c.set('u', u);
   await next();
-  c.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  if (!c.get('semcsp')) c.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   c.header('X-Content-Type-Options', 'nosniff'); c.header('Referrer-Policy', 'same-origin');
 });
 const entrar = async (c, id, nome, extra = {}) => setCookie(c, 'sid', await assina({ id, nome, exp: Date.now() + 7 * 864e5, ...extra }, c.env.SESSION_SECRET), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 604800, secure: new URL(c.req.url).protocol === 'https:' });
@@ -212,7 +212,7 @@ async function pesquisa(c) {
   }
   const rows = (await c.env.DB.prepare(`SELECT p.*,m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY p.numero DESC LIMIT ${w.length ? 50 : 15}`).bind(...b).all()).results;
   const opt = (v, t, s) => html`<option value="${v}" ${s === v ? 'selected' : ''}>${t}</option>`;
-  return pagina(c, 'Consulta processual', 'Consulta processual', html`<div class="cd"><form method="get" action="/pesquisa" style="display:flex;flex-wrap:wrap;border:1px solid #8a998d;border-radius:6px;overflow:hidden;background:#fff"><select id="tipo" name="tipo" aria-label="Tipo de pesquisa" style="margin:0;border:0;border-right:1px solid #cfd8d1;border-radius:0;width:auto;min-width:220px">${opt('classe_numero', 'Por Classe e Número', tipo)}${opt('numero_unico', 'Por Número Único', tipo)}${opt('parte', 'Por Parte', tipo)}${opt('advogado', 'Por Advogado', tipo)}</select>${comboClasse({ valor: classe, outro: false, obrigatorio: false, id: 'cls', placeholder: 'Classe', estilo: 'min-width:300px;margin:0;border:0;border-right:1px solid #cfd8d1;border-radius:0;align-self:stretch' })}<input id="q" name="q" value="${q}" aria-label="Pesquisa" style="margin:0;border:0;border-radius:0;flex:1 1 240px;min-width:0"><button class="btn" style="border-radius:0">Pesquisar</button></form></div><div class="cd"><h2>${w.length ? 'Resultado da pesquisa' : 'Processos recentes'}</h2>${rows.length ? tabelaProc(rows) : html`<p class="vazio">Nenhum processo encontrado.</p>`}</div>`);
+  return pagina(c, 'Consulta processual', 'Consulta processual', html`<div class="cd"><form class="pq" method="get" action="/pesquisa" style="display:flex;flex-wrap:wrap;border:1px solid #8a998d;border-radius:6px;overflow:hidden;background:#fff"><select id="tipo" name="tipo" aria-label="Tipo de pesquisa" style="margin:0;border:0;border-right:1px solid #cfd8d1;border-radius:0;width:auto;min-width:220px">${opt('classe_numero', 'Por Classe e Número', tipo)}${opt('numero_unico', 'Por Número Único', tipo)}${opt('parte', 'Por Parte', tipo)}${opt('advogado', 'Por Advogado', tipo)}</select>${comboClasse({ valor: classe, outro: false, obrigatorio: false, id: 'cls', placeholder: 'Classe', estilo: 'min-width:300px;margin:0;border:0;border-right:1px solid #cfd8d1;border-radius:0;align-self:stretch' })}<input id="q" name="q" value="${q}" aria-label="Pesquisa" style="margin:0;border:0;border-radius:0;flex:1 1 240px;min-width:0"><button class="btn" style="border-radius:0">Pesquisar</button></form></div><div class="cd"><h2>${w.length ? 'Resultado da pesquisa' : 'Processos recentes'}</h2>${rows.length ? tabelaProc(rows) : html`<p class="vazio">Nenhum processo encontrado.</p>`}</div>`);
 }
 app.get('/pesquisa', pesquisa);
 
@@ -259,10 +259,15 @@ app.get('/processo/:n', async c => {
   const adv = p.perfil_id ? await db.prepare('SELECT * FROM perfis WHERE id=?').bind(p.perfil_id).first() : null;
   const lista = polo => partes.filter(x => x.polo === polo).map(x => x.nome).join(' / ') || '–';
   const ands = (await db.prepare('SELECT * FROM andamentos WHERE processo_id=? ORDER BY seq DESC').bind(p.id).all()).results;
-  const anx = (await db.prepare('SELECT * FROM anexos WHERE andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?)').bind(p.id).all()).results;
+  await garanteArquivos(db);
+  const anx = (await db.prepare("SELECT x.*,f.nome AS arq_nome,f.tamanho AS arq_tam FROM anexos x LEFT JOIN arquivos f ON x.url='arquivo:'||f.id WHERE x.andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?) ORDER BY x.id").bind(p.id).all()).results;
   const rot = rotulosDe(p.classe);
   const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${adv ? adv.nome + (adv.oab ? ' (' + oabTxt(adv.oab) + ')' : '') : '–'}</b></div></div>`;
-  const linhas = ands.map((a, i) => { const ax = anx.filter(x => x.andamento_id === a.id); return html`<tr class="${i % 2 ? 'z' : ''}"><td>${ax.length ? html`<details class="mm"><summary>Arquivos</summary>${ax.map(x => /^arquivo:\d+$/.test(x.url) ? html`<div><a href="/arquivo/${x.url.slice(8)}">${x.titulo}</a></div>` : html`<div><a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a></div>`)}</details>` : ''}</td><td>${a.seq}</td><td>${fmt(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${respHtml(a.responsavel)}</td></tr>`; });
+  const eAdm = !!(u && u.admin), vazio = raw('<td></td>');
+  const linhas = ands.map((a, i) => {
+    const ax = anx.filter(x => x.andamento_id === a.id);
+    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${ax.length ? html`<button type="button" class="tgl" data-sub="${a.id}" aria-expanded="true" aria-label="Mostrar ou ocultar os arquivos da movimentação ${a.seq}"></button>` : ''}${a.seq}</td><td>${fmt(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${respHtml(a.responsavel)}</td>${eAdm ? html`<td class="ac"><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${ax.map((x, j) => html`<tr class="sub" data-m="${a.id}"><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener">${x.titulo}</a>${x.arq_nome ? html` <small class="fn">${x.arq_nome} · ${tamanhoTxt(x.arq_tam)}</small>` : ''}` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
+  });
   // Ferramentas por perfil
   const eRel = u && u.ministro && (u.ministro.id === p.relator_id);
   const ePart = u && u.perfis.some(x => x.id === p.perfil_id);
@@ -270,7 +275,7 @@ app.get('/processo/:n', async c => {
   const sig = podeSigilo(u, p) ? html`<div class="cd"><h2>Nível de sigilo</h2><form class="il" method="post" action="/processo/${p.numero}/sigilo"><select name="nivel" aria-label="Nível de sigilo"><option value="publico" ${p.sigilo === 'publico' ? 'selected' : ''}>Público</option><option value="segredo" ${p.sigilo === 'segredo' ? 'selected' : ''}>Segredo de justiça</option><option value="absoluto" ${p.sigilo === 'absoluto' ? 'selected' : ''}>Sigilo absoluto</option></select><button class="bs">Alterar</button></form></div>` : '';
   const movForm = (u && (u.admin || eRel || ePart)) ? html`<div class="cd"><h2>${u.admin ? 'Lançar movimentação (administração)' : eRel ? 'Lançar movimentação' : 'Peticionar'}</h2><form method="post" action="/processo/${p.numero}/movimentar"><div class="bx">${u.admin ? html`<label>Atuar como (nome; vazio = SISTEMA PJe)<input name="responsavel"></label><label>Função de quem atua (ex.: Procurador-Geral da República)<input name="funcao" list="funcoes"></label><datalist id="funcoes">${FUNCOES.map(x => html`<option value="${x}"></option>`)}</datalist>` : ''}${eRel && !u.admin ? html`<label>Tipo<select name="titulo_sel">${TITULOS_MIN.map(x => html`<option>${x}</option>`)}</select></label>` : ''}<label>${eRel && !u.admin ? 'Título (se “Outro”)' : 'Título da movimentação'}<input name="titulo_livre"></label>${u.admin ? html`<label>Descrição curta<input name="descricao"></label>` : ''}</div>${rte('conteudo', 'Conteúdo')}${links}<button class="btn">Lançar</button></form></div>` : '';
   const adm = u && u.admin ? await painelAdminProcesso(db, p, partes) : '';
-  return pagina(c, titulo, 'Processo', html`${topo(partesHtml)}<div class="cd"><h2>Andamentos</h2><div class="sc"><table><tr><th>Anexos</th><th>Seq.</th><th>Data/hora</th><th>Movimentação</th><th>Responsável</th></tr>${linhas}</table></div></div>${movForm}${sig}${adm}`, 200, OPC);
+  return pagina(c, titulo, 'Processo', html`${topo(partesHtml)}<div class="cd"><h2>Andamentos</h2><div class="sc"><table><tr><th>Seq.</th><th>Data/hora</th><th>Movimentação</th><th>Responsável</th>${eAdm ? raw('<th>Ações</th>') : ''}</tr>${linhas}</table></div></div>${movForm}${sig}${adm}`, 200, OPC);
 });
 async function painelAdminProcesso(db, p, partes) {
   const mins = (await db.prepare("SELECT * FROM ministros WHERE status!='vago' ORDER BY nome").all()).results;
@@ -359,16 +364,27 @@ app.get('/arquivo/:id', async c => {
   const r = await arquivoDoProcesso(c, id);
   if (!r) return pagina(c, 'Arquivo não encontrado', 'Arquivo', html`<div class="cd">Arquivo não encontrado.</div>`, 404);
   if (!podeVer(u, r)) return pagina(c, 'Acesso restrito', 'Arquivo', html`<div class="cd"><h2>Acesso restrito</h2><p>O conteúdo deste processo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a></div>`, 403);
-  const m = r.mime, tipo = m.startsWith('image/') ? 'img' : m === 'application/pdf' ? 'pdf' : m === 'text/plain' ? 'txt' : m.startsWith('audio/') ? 'aud' : m.startsWith('video/') ? 'vid' : 'out';
-  return pagina(c, r.anexo_titulo, `Processo ${r.classe} ${NUM(r.numero)}`, html`<div class="cd"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div><h2 style="margin:0">${r.anexo_titulo}</h2><small>${r.arq_nome} – ${tamanhoTxt(r.tamanho)} – Processo ${r.classe} ${NUM(r.numero)}</small></div><span class="sp"></span><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a><button type="button" class="btn" data-baixar>Baixar</button></div><div id="visor" data-id="${id}" data-partes="${nPartes(r.tamanho)}" data-tipo="${tipo}" data-mime="${m}" data-nome="${r.arq_nome}"><p>Carregando…</p></div></div>`, 200, { h1: '', crumb: 'Arquivo' });
-});
-app.get('/arquivo/:id/parte/:n', async c => {
-  const u = c.get('u'), id = parseInt(c.req.param('id'), 10), n = parseInt(c.req.param('n'), 10);
-  const r = await arquivoDoProcesso(c, id);
-  if (!r || !podeVer(u, r)) return c.text('Acesso negado.', 403);
-  const x = await c.env.DB.prepare('SELECT dados FROM arquivo_partes WHERE arquivo_id=? AND n=?').bind(id, n).first();
-  if (!x) return c.text('Não encontrado.', 404);
-  return new Response(x.dados, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' } });
+  const m = r.mime, pdf = m === 'application/pdf', n = nPartes(r.tamanho), db = c.env.DB;
+  // O que o navegador sabe mostrar abre na hora; o resto é baixado.
+  const inline = pdf || /^(image\/(jpeg|png|gif|webp)|text\/plain|audio\/|video\/)/.test(m);
+  const ascii = r.arq_nome.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  let i = 0;
+  const corpo = new ReadableStream({
+    async pull(ctrl) {
+      try {
+        const x = await db.prepare('SELECT dados FROM arquivo_partes WHERE arquivo_id=? AND n=?').bind(id, i).first();
+        if (!x) throw new Error('parte ausente');
+        const bin = atob(x.dados), b = new Uint8Array(bin.length);
+        for (let k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
+        ctrl.enqueue(b);
+        if (++i >= n) ctrl.close();
+      } catch (e) { ctrl.error(e); }
+    },
+  });
+  c.set('semcsp', true);
+  const h = { 'Content-Type': m, 'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(r.arq_nome)}`, 'Cache-Control': 'private, max-age=300', 'X-Content-Type-Options': 'nosniff' };
+  if (!pdf) h['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+  return new Response(corpo, { headers: h });
 });
 
 // ---------- Meus processos (advogado e/ou ministro) ----------
@@ -423,7 +439,7 @@ app.post('/protocolar', async c => {
 
 // ---------- Administração ----------
 const adm = async (c, next) => { const u = c.get('u'); if (u && u.admin) return next(); if (u && u.ehAdmin) return falha(c, 'Entre no modo administrativo pelo botão “Acesso administrativo” do menu lateral.'); return c.text('Acesso restrito à administração.', 403); };
-app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm);
+app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/andamento/:id/excluir', adm);
 app.get('/admin', async c => {
   const db = c.env.DB, u = c.get('u');
   const n = await db.prepare("SELECT (SELECT COUNT(*) FROM processos) AS p, (SELECT COUNT(*) FROM processos WHERE situacao='Em andamento') AS a, (SELECT COUNT(*) FROM ministros) AS m, (SELECT COUNT(*) FROM perfis) AS v").first();
@@ -507,6 +523,23 @@ app.post('/processo/:n/retificar', async c => {
     mov(db, p.id, 'DADOS RETIFICADOS', 'Dados retificados por determinação da administração.', 'SISTEMA PJe'),
   ]);
   await log(c, 'retificou', `${p.classe} ${NUM(p.numero)}`); return volta(c, '/processo/' + n, 'Dados retificados.');
+});
+app.post('/processo/:n/andamento/:id/excluir', async c => {
+  const db = c.env.DB, n = parseInt(c.req.param('n'), 10), id = parseInt(c.req.param('id'), 10);
+  const a = await db.prepare('SELECT a.*,p.classe,p.numero FROM andamentos a JOIN processos p ON p.id=a.processo_id WHERE a.id=? AND p.numero=?').bind(id, n).first();
+  if (!a) return falha(c, 'Movimentação não encontrada.');
+  await garanteArquivos(db);
+  // arquivos enviados que pertencem só a esta movimentação são apagados junto
+  const meus = "SELECT CAST(substr(url,9) AS INTEGER) FROM anexos WHERE andamento_id=? AND url LIKE 'arquivo:%'";
+  await db.batch([
+    db.prepare(`DELETE FROM arquivo_partes WHERE arquivo_id IN (${meus})`).bind(id),
+    db.prepare(`DELETE FROM arquivos WHERE id IN (${meus})`).bind(id),
+    db.prepare('DELETE FROM anexos WHERE andamento_id=?').bind(id),
+    db.prepare('DELETE FROM andamentos WHERE id=?').bind(id),
+    db.prepare('UPDATE andamentos SET seq=seq-1 WHERE processo_id=? AND seq>?').bind(a.processo_id, a.seq),
+  ]);
+  await log(c, 'excluiu movimentação', `${a.classe} ${NUM(a.numero)}: mov. ${a.seq} (${a.titulo})`);
+  return volta(c, '/processo/' + n, `Movimentação ${a.seq} excluída.`);
 });
 app.post('/processo/:n/redistribuir', async c => {
   const db = c.env.DB, n = parseInt(c.req.param('n'), 10), b = await c.req.parseBody();
