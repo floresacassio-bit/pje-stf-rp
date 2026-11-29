@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { html, raw, fmt, limpa, sorteia, assina, confere } from './util.js';
-import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse } from './layout.js';
+import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, UFS, oabOk, oabTxt, oabPartes, ufSelect } from './layout.js';
 
 const app = new Hono();
 const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
@@ -11,6 +11,7 @@ const isAdmin = (env, id) => (env.ADMIN_IDS || '').split(',').map(x => x.trim())
 const agora = () => new Date().toISOString();
 const volta = (c, url, ok, erro) => c.redirect(url + (ok ? '?ok=' + encodeURIComponent(ok) : erro ? '?erro=' + encodeURIComponent(erro) : ''), 303);
 const falha = (c, msg) => pagina(c, 'Atenção', 'Aviso', html`<div class="cd"><h2>Não foi possível concluir</h2><p>${msg}</p><button class="bs" data-back>Voltar e corrigir</button></div>`, 400);
+const UF_SIGLAS = UFS.map(x => x[0]);
 const SITUACOES = ['Em andamento', 'Julgado', 'Arquivado', 'Suspenso'];
 const STATUS = ['ativo', 'ausente', 'impedido', 'vago'];
 const TITULOS_MIN = ['DESPACHO', 'DECISÃO MONOCRÁTICA', 'DECISÃO LIMINAR', 'EXTINÇÃO SEM RESOLUÇÃO DO MÉRITO', 'OUTRO'];
@@ -75,7 +76,7 @@ app.use('*', async (c, next) => {
     const p0 = u.perfis.find(x => !x.npc) || u.perfis[0];
     u.nome = p0 ? p0.nome : u.ministro ? u.ministro.nome : s.nome;
     // Precisa concluir o cadastro interno (nome e OAB)?
-    u.pendente = !u.admin && !u.ministro && (!u.perfis.length || u.perfis.some(x => !x.npc && !x.oab));
+    u.pendente = u.perfis.some(x => !x.npc && !oabOk(x.oab)) || (!u.admin && !u.ministro && !u.perfis.length);
   }
   c.set('u', u);
   await next();
@@ -99,7 +100,7 @@ app.get('/auth/callback', async c => {
   const auth = { Authorization: 'Bearer ' + (await r.json()).access_token };
   const me = await (await fetch('https://discord.com/api/users/@me', { headers: auth })).json();
   const db = c.env.DB, nome = up(me.global_name || me.username), admin = isAdmin(c.env, me.id);
-  const tem = await db.prepare("SELECT (SELECT COUNT(*) FROM perfis WHERE discord_id=?) AS p, (SELECT COUNT(*) FROM ministros WHERE discord_id=?) AS m, (SELECT COUNT(*) FROM perfis WHERE discord_id=? AND npc=0 AND (oab IS NULL OR oab='')) AS i").bind(me.id, me.id, me.id).first();
+  const tem = await db.prepare("SELECT (SELECT COUNT(*) FROM perfis WHERE discord_id=?) AS p, (SELECT COUNT(*) FROM ministros WHERE discord_id=?) AS m, (SELECT COUNT(*) FROM perfis WHERE discord_id=? AND npc=0 AND (oab IS NULL OR oab NOT GLOB '[0-9]*/[A-Z][A-Z]')) AS i").bind(me.id, me.id, me.id).first();
   deleteCookie(c, 'st', { path: '/' });
   if (!admin && !tem.p && !tem.m) {
     // Primeiro acesso: só quem tem o cargo de OAB no servidor pode se cadastrar.
@@ -111,7 +112,7 @@ app.get('/auth/callback', async c => {
     return c.redirect('/cadastro');
   }
   await entrar(c, me.id, nome);
-  return c.redirect(!admin && !tem.m && tem.i ? '/cadastro' : '/meus');
+  return c.redirect(tem.i ? '/cadastro' : '/meus');
 });
 app.get('/sair', c => { deleteCookie(c, 'sid', { path: '/' }); return c.redirect('/'); });
 // Somente para testes locais (DEV_LOGIN só existe no arquivo .dev.vars do seu computador)
@@ -119,7 +120,7 @@ app.get('/dev-login', async c => {
   if (c.env.DEV_LOGIN !== '1') return c.notFound();
   const id = c.req.query('id') || '1', nome = up(c.req.query('nome') || 'USUARIO TESTE');
   if (c.req.query('pend') === '1') { await entrar(c, id, nome, { oab: 1 }); return c.redirect('/cadastro'); }
-  if (c.req.query('perfil') === '1' && !(await c.env.DB.prepare('SELECT 1 FROM perfis WHERE discord_id=?').bind(id).first())) await c.env.DB.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,0)').bind(id, nome, '0001').run();
+  if (c.req.query('perfil') === '1' && !(await c.env.DB.prepare('SELECT 1 FROM perfis WHERE discord_id=?').bind(id).first())) await c.env.DB.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,0)').bind(id, nome, '1/SP').run();
   await entrar(c, id, nome); return c.redirect('/');
 });
 
@@ -127,23 +128,25 @@ app.get('/dev-login', async c => {
 function dadosCadastro(c) {
   const u = c.get('u');
   if (!u) return { ir: c.redirect('/login') };
-  if (u.perfis.some(x => !x.npc && x.oab)) return { ir: c.redirect('/meus') };
-  const inc = u.perfis.find(x => !x.npc && !x.oab) || null;
+  if (u.perfis.some(x => !x.npc && oabOk(x.oab))) return { ir: c.redirect('/meus') };
+  const inc = u.perfis.find(x => !x.npc && !oabOk(x.oab)) || null;
   if (!u.admin && !u.oab && !inc) return { ir: c.redirect('/login') };
   return { u, inc };
 }
 app.get('/cadastro', c => {
   const d = dadosCadastro(c); if (d.ir) return d.ir;
-  return pagina(c, 'Cadastro', 'Cadastro de advogado', html`<div class="cd"><h2>Cadastro de advogado</h2><p>Para usar o PJe, conclua seu cadastro. Essas informações aparecem nos processos em que você atuar.</p><form method="post" action="/cadastro"><div class="bx"><label>Nome completo<input name="nome" required maxlength="80" autocomplete="off" style="text-transform:uppercase" value="${d.inc ? d.inc.nome : ''}"></label><label>Número da OAB-RP<input name="oab" required maxlength="8" inputmode="numeric" autocomplete="off"></label></div><button class="btn">Concluir cadastro</button></form></div>`);
+  return pagina(c, 'Cadastro', 'Cadastro de advogado', html`<div class="cd"><h2>Cadastro de advogado</h2><p>Para usar o PJe, conclua seu cadastro. Essas informações aparecem nos processos em que você atuar.</p><form method="post" action="/cadastro"><div class="bx"><label>Nome completo<input name="nome" required maxlength="80" autocomplete="off" style="text-transform:uppercase"></label><label>Número da OAB<input name="oab" required maxlength="8" inputmode="numeric" autocomplete="off"></label><label>Estado (UF) da OAB${ufSelect('', 'uf', '', true)}</label></div><button class="btn">Concluir cadastro</button></form></div>`);
 });
 app.post('/cadastro', async c => {
   const d = dadosCadastro(c); if (d.ir) return d.ir;
   const b = await c.req.parseBody(), db = c.env.DB;
-  const nome = up(String(b.nome || '').replace(/\s+/g, ' '), 80), oab = txt(b.oab, 8);
+  const nome = up(String(b.nome || '').replace(/\s+/g, ' '), 80), num = txt(b.oab, 8), uf = txt(b.uf, 2).toUpperCase();
   if (nome.length < 3) return falha(c, 'Informe seu nome completo.');
-  if (!/^\d{1,8}$/.test(oab)) return falha(c, 'Informe o número da OAB-RP usando apenas números.');
+  if (!/^\d{1,8}$/.test(num) || !+num) return falha(c, 'Informe o número da OAB usando apenas números.');
+  if (!UF_SIGLAS.includes(uf)) return falha(c, 'Escolha o estado (UF) da OAB.');
+  const oab = +num + '/' + uf;
   const dup = await db.prepare('SELECT 1 FROM perfis WHERE oab=? AND discord_id!=?').bind(oab, d.u.id).first();
-  if (dup) return falha(c, 'Este número de OAB-RP já está cadastrado por outro usuário. Procure a administração se houver erro.');
+  if (dup) return falha(c, `A ${oabTxt(oab)} já está cadastrada por outro usuário. Procure a administração se houver erro.`);
   if (d.inc) await db.prepare('UPDATE perfis SET nome=?,oab=? WHERE id=?').bind(nome, oab, d.inc.id).run();
   else await db.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,0)').bind(d.u.id, nome, oab).run();
   return volta(c, '/meus', 'Cadastro concluído. Bem-vindo(a), ' + nome + '.');
@@ -179,7 +182,7 @@ app.get('/processo/:n', async c => {
   const ands = (await db.prepare('SELECT * FROM andamentos WHERE processo_id=? ORDER BY seq DESC').bind(p.id).all()).results;
   const anx = (await db.prepare('SELECT * FROM anexos WHERE andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?)').bind(p.id).all()).results;
   const rot = rotulosDe(p.classe);
-  const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${adv ? adv.nome + (adv.oab ? ' (OAB-RP ' + adv.oab + ')' : '') : '–'}</b></div></div>`;
+  const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${adv ? adv.nome + (adv.oab ? ' (' + oabTxt(adv.oab) + ')' : '') : '–'}</b></div></div>`;
   const linhas = ands.map((a, i) => { const ax = anx.filter(x => x.andamento_id === a.id); return html`<tr class="${i % 2 ? 'z' : ''}"><td>${ax.length ? html`<details class="mm"><summary>Arquivos</summary>${ax.map(x => /^arquivo:\d+$/.test(x.url) ? html`<div><a href="/arquivo/${x.url.slice(8)}">${x.titulo}</a></div>` : html`<div><a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a></div>`)}</details>` : ''}</td><td>${a.seq}</td><td>${fmt(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${respHtml(a.responsavel)}</td></tr>`; });
   // Ferramentas por perfil
   const eRel = u && u.ministro && (u.ministro.id === p.relator_id);
@@ -303,11 +306,12 @@ app.get('/protocolar', c => {
   const u = c.get('u'); if (!u) return c.redirect('/login');
   if (u.pendente) return c.redirect('/cadastro');
   if (!u.perfis.length) return falha(c, 'Apenas advogados cadastrados podem protocolar ações.');
-  return pagina(c, 'Protocolo', 'Nova ação', html`<form method="post" action="/protocolar" data-polos="${POLOS_JSON}"><div class="cd"><h2>1. Dados do processo</h2><div class="gr"><label>Classe${comboClasse()}</label><label>Assunto<input name="assunto" required></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1">Sim</option></select></label></div></div><div class="cd"><h2>2. Partes</h2><div class="bx"><div data-polo-a><label><span data-lab-a>Requerente</span><input name="autor"></label></div><div data-polo-p><label><span data-lab-p>Requerido</span><span class="fx"><input id="req"><button type="button" class="bs" id="addreq">Adicionar</button></span></label><div id="reqs" style="margin-bottom:12px"></div></div><label>Advogado(a)<select name="perfil_id">${u.perfis.map(x => html`<option value="${x.id}">${x.nome}${x.oab ? ' (OAB-RP ' + x.oab + ')' : ''}</option>`)}</select></label></div></div><div class="cd"><h2>3. Síntese dos fatos e pedido</h2>${rte('sintese', 'Síntese dos fatos')}${rte('pedido', 'Pedido')}</div><div class="cd"><h2>4. Documentos e provas</h2>${ANEXOS_UI}</div><div class="cd"><h2>5. Petição em texto (opcional)</h2>${rte('peticao', 'Petição')}<p class="nt">No processo, a petição aparece minimizada; o conteúdo abre ao clicar na movimentação.</p></div><p class="nt">Todo processo nasce sob segredo de justiça. O nível de sigilo é definido depois pela administração, relatoria ou presidência.</p><button class="btn">Protocolar</button></form>`);
+  return pagina(c, 'Protocolo', 'Nova ação', html`<form method="post" action="/protocolar" data-polos="${POLOS_JSON}"><div class="cd"><h2>1. Dados do processo</h2><div class="gr"><label>Classe${comboClasse()}</label><label>Assunto<input name="assunto" required></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1">Sim</option></select></label></div></div><div class="cd"><h2>2. Partes</h2><div class="bx"><div data-polo-a><label><span data-lab-a>Requerente</span><input name="autor"></label></div><div data-polo-p><label><span data-lab-p>Requerido</span><span class="fx"><input id="req"><button type="button" class="bs" id="addreq">Adicionar</button></span></label><div id="reqs" style="margin-bottom:12px"></div></div><label>Advogado(a)<select name="perfil_id">${u.perfis.map(x => html`<option value="${x.id}">${x.nome}${x.oab ? ' (' + oabTxt(x.oab) + ')' : ''}</option>`)}</select></label></div></div><div class="cd"><h2>3. Síntese dos fatos e pedido</h2>${rte('sintese', 'Síntese dos fatos')}${rte('pedido', 'Pedido')}</div><div class="cd"><h2>4. Documentos e provas</h2>${ANEXOS_UI}</div><div class="cd"><h2>5. Petição em texto (opcional)</h2>${rte('peticao', 'Petição')}<p class="nt">No processo, a petição aparece minimizada; o conteúdo abre ao clicar na movimentação.</p></div><p class="nt">Todo processo nasce sob segredo de justiça. O nível de sigilo é definido depois pela administração, relatoria ou presidência.</p><button class="btn">Protocolar</button></form>`);
 });
 app.post('/protocolar', async c => {
   const u = c.get('u'), db = c.env.DB; if (!u) return c.text('Acesso negado.', 403);
   const b = await c.req.parseBody({ all: true });
+  if (u.pendente) return c.redirect('/cadastro');
   const perfil = u.perfis.find(x => String(x.id) === String(b.perfil_id));
   const classe = classeDe(b);
   const assunto = txt(b.assunto, 200), rot = rotulosDe(classe);
@@ -345,7 +349,7 @@ app.get('/admin', async c => {
   const procs = (await db.prepare('SELECT p.*,m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id ORDER BY p.numero DESC LIMIT 20').all()).results;
   const logs = (await db.prepare('SELECT * FROM logs ORDER BY id DESC LIMIT 30').all()).results;
   return pagina(c, 'Administração', 'Administração', html`<div class="cd"><h2>Ministros</h2><div class="sc"><table><tr><th>Nome</th><th>Tipo</th><th>Discord (ID)</th><th>Status</th><th>Ações</th></tr>${mins.map((m, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${MIN(m.nome)} ${m.presidente ? tag('PRESIDENTE', 'b') : ''}</td><td>${m.tipo === 'jogador' ? 'Jogador' : 'NPC'}</td><td>${m.discord_id || '–'}</td><td><form class="il" method="post" action="/admin/ministros/${m.id}/status"><select name="status" aria-label="Status">${STATUS.map(s => html`<option ${s === m.status ? 'selected' : ''}>${s}</option>`)}</select><button class="bs">Salvar</button></form></td><td><form class="il" method="post" action="/admin/ministros/${m.id}/presidente"><button class="bl">Tornar presidente</button></form><form class="il" method="post" action="/admin/ministros/${m.id}/remover"><button class="bl">Remover</button></form></td></tr>`)}</table></div><form class="il" method="post" action="/admin/ministros/novo" style="margin-top:12px"><input name="nome" placeholder="Nome" aria-label="Nome" required><input name="discord_id" placeholder="ID do Discord (jogador)" aria-label="ID do Discord"><select name="tipo" aria-label="Tipo"><option value="npc">NPC</option><option value="jogador">Jogador</option></select><button class="bs">Cadastrar ministro</button></form></div>
-<div class="cd"><h2>Perfis de advogado</h2><div class="sc"><table><tr><th>Nome</th><th>Discord (ID)</th><th>OAB</th><th>Ações</th></tr>${perfis.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.nome} ${x.npc ? tag('TEMPORÁRIO', 'k') : ''}</td><td>${x.discord_id}</td><td colspan="2"><form class="il" method="post" action="/admin/perfis/${x.id}/editar"><input name="nome" value="${x.nome}" aria-label="Nome"><input name="oab" value="${x.oab || ''}" placeholder="OAB" aria-label="OAB" style="max-width:110px"><button class="bs">Salvar</button></form><form class="il" method="post" action="/admin/perfis/${x.id}/remover"><button class="bl">Remover</button></form></td></tr>`)}</table></div><form class="il" method="post" action="/admin/perfis/novo" style="margin-top:12px"><input name="discord_id" placeholder="ID do Discord do jogador" aria-label="ID do Discord" required><input name="nome" placeholder="Nome do advogado" aria-label="Nome" required><input name="oab" placeholder="OAB" aria-label="OAB" style="max-width:110px"><button class="bs">Criar advogado temporário</button></form></div>
+<div class="cd"><h2>Perfis de advogado</h2><div class="sc"><table><tr><th>Nome</th><th>Discord (ID)</th><th>OAB</th><th>Ações</th></tr>${perfis.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.nome} ${x.npc ? tag('TEMPORÁRIO', 'k') : ''}</td><td>${x.discord_id}</td><td colspan="2"><form class="il" method="post" action="/admin/perfis/${x.id}/editar"><input name="nome" value="${x.nome}" aria-label="Nome"><input name="oab" value="${oabPartes(x.oab).n}" placeholder="Nº OAB" aria-label="Número da OAB" style="max-width:110px">${ufSelect(oabPartes(x.oab).uf, 'uf', 'max-width:200px')}<button class="bs">Salvar</button></form><form class="il" method="post" action="/admin/perfis/${x.id}/remover"><button class="bl">Remover</button></form></td></tr>`)}</table></div><form class="il" method="post" action="/admin/perfis/novo" style="margin-top:12px"><input name="discord_id" placeholder="ID do Discord do jogador" aria-label="ID do Discord" required><input name="nome" placeholder="Nome do advogado" aria-label="Nome" required><input name="oab" placeholder="Nº OAB" aria-label="Número da OAB" style="max-width:110px">${ufSelect('', 'uf', 'max-width:200px')}<button class="bs">Criar advogado temporário</button></form></div>
 <div class="cd"><h2>Processos recentes</h2>${procs.length ? tabelaProc(procs) : html`<p>Nenhum processo ainda.</p>`}</div>
 <div class="cd"><h2>Backup</h2><p>Baixa todos os dados (processos, partes, andamentos, anexos, perfis, ministros e log) num arquivo. Guarde-o em local seguro, principalmente antes de mudanças grandes. Dos arquivos enviados o backup traz só a lista (nome e tamanho); o conteúdo fica no banco de dados da Cloudflare.</p><a class="bs" href="/admin/backup">Exportar backup</a></div>
 <div class="cd"><h2>Log de auditoria (interno)</h2><div class="sc"><table><tr><th>Data/hora</th><th>Administrador (ID)</th><th>Ação</th><th>Detalhes</th></tr>${logs.map((l, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${fmt(l.quando)}</td><td>${l.admin_id}</td><td>${l.acao}</td><td>${l.detalhes}</td></tr>`)}</table></div></div>`);
@@ -378,13 +382,23 @@ app.post('/admin/ministros/:id/remover', async c => {
   if (n.n) return volta(c, '/admin', null, 'Este ministro tem processos. Redistribua antes de remover (ou marque como vago).');
   await c.env.DB.prepare('DELETE FROM ministros WHERE id=?').bind(id).run(); await log(c, 'ministro removido', '#' + id); return volta(c, '/admin', 'Ministro removido.');
 });
+// OAB vinda dos formulários da administração: número + UF (vazio = sem OAB)
+const oabAdmin = b => {
+  const num = txt(b.oab, 8), uf = txt(b.uf, 2).toUpperCase();
+  if (!num && !uf) return { oab: null };
+  if (!/^\d{1,8}$/.test(num) || !+num) return { erro: 'Informe o número da OAB usando apenas números.' };
+  if (!UF_SIGLAS.includes(uf)) return { erro: 'Escolha o estado (UF) da OAB.' };
+  return { oab: +num + '/' + uf };
+};
 app.post('/admin/perfis/novo', async c => {
   const b = await c.req.parseBody(), nome = up(b.nome, 80), id = txt(b.discord_id, 30); if (!nome || !id) return falha(c, 'Informe o ID do Discord e o nome.');
-  await c.env.DB.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,1)').bind(id, nome, txt(b.oab, 20) || null).run();
+  const o = oabAdmin(b); if (o.erro) return falha(c, o.erro);
+  await c.env.DB.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,1)').bind(id, nome, o.oab).run();
   await log(c, 'perfil novo', `${nome} (${id})`); return volta(c, '/admin', 'Advogado temporário criado.');
 });
 app.post('/admin/perfis/:id/editar', async c => {
-  const b = await c.req.parseBody(); await c.env.DB.prepare('UPDATE perfis SET nome=?,oab=? WHERE id=?').bind(up(b.nome, 80), txt(b.oab, 20) || null, c.req.param('id')).run();
+  const b = await c.req.parseBody(), o = oabAdmin(b); if (o.erro) return falha(c, o.erro);
+  await c.env.DB.prepare('UPDATE perfis SET nome=?,oab=? WHERE id=?').bind(up(b.nome, 80), o.oab, c.req.param('id')).run();
   await log(c, 'perfil editado', `#${c.req.param('id')}`); return volta(c, '/admin', 'Perfil atualizado.');
 });
 app.post('/admin/perfis/:id/remover', async c => {

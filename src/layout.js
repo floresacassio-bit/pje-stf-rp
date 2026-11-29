@@ -47,6 +47,13 @@ export const nomeClasse = s => { const c = classeInfo(s); return c ? c[1] : s; }
 export const polosDe = s => { const c = classeInfo(s); return c ? [c[2], c[3]] : POLO_PADRAO; };
 export const POLOS_JSON = JSON.stringify(Object.fromEntries(CLASSES.map(c => [c[0], [c[2], c[3]]])));
 
+// OAB: guardada como "NÚMERO/UF" (ex.: 456/SP) e exibida como "OAB/SP 456"
+export const UFS = [['AC','Acre'],['AL','Alagoas'],['AP','Amapá'],['AM','Amazonas'],['BA','Bahia'],['CE','Ceará'],['DF','Distrito Federal'],['ES','Espírito Santo'],['GO','Goiás'],['MA','Maranhão'],['MT','Mato Grosso'],['MS','Mato Grosso do Sul'],['MG','Minas Gerais'],['PA','Pará'],['PB','Paraíba'],['PR','Paraná'],['PE','Pernambuco'],['PI','Piauí'],['RJ','Rio de Janeiro'],['RN','Rio Grande do Norte'],['RS','Rio Grande do Sul'],['RO','Rondônia'],['RR','Roraima'],['SC','Santa Catarina'],['SP','São Paulo'],['SE','Sergipe'],['TO','Tocantins']];
+export const oabOk = o => /^\d{1,8}\/[A-Z]{2}$/.test(o || '');
+export const oabTxt = o => { const m = /^(\d+)\/([A-Z]{2})$/.exec(o || ''); return m ? `OAB/${m[2]} ${m[1]}` : o ? `OAB ${o}` : ''; };
+export const oabPartes = o => { const [n, uf] = String(o || '').split('/'); return { n: n || '', uf: uf || '' }; };
+export const ufSelect = (valor = '', nome = 'uf', estilo = '', obrig = false) => html`<select name="${nome}" aria-label="Estado (UF) da OAB" style="${estilo}" ${obrig ? raw('required') : ''}><option value=""></option>${UFS.map(([u, n]) => html`<option value="${u}" ${u === valor ? raw('selected') : ''}>${u} - ${n}</option>`)}</select>`;
+
 // Número do processo sempre com no mínimo 2 dígitos: 01, 02, ... 10, 100
 export const NUM = n => String(n).padStart(2, '0');
 
