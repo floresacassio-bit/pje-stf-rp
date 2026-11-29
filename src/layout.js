@@ -1,6 +1,6 @@
 import { html, raw, limpa } from './util.js';
 
-// Classes processuais (RIST, art. 40) com a nomenclatura dos polos de cada uma.
+// Classes processuais com a nomenclatura dos polos de cada uma.
 // [sigla, nome completo, polo ativo, polo passivo]. Polo vazio = a classe não tem esse polo.
 // ATENÇÃO: as classes marcadas "presumido" não constavam no PDF de nomenclaturas; sigla e polos foram presumidos.
 export const CLASSES = [
