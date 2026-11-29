@@ -47,3 +47,31 @@ form.il{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0}form.il 
 .fx{display:flex;gap:8px;align-items:flex-start}.fx input{flex:1}.fx button{margin-top:4px}
 .lr,.lk{display:flex;align-items:center;gap:12px;border-top:1px solid #e1e7e2}.lr span{flex:1}.lk input{margin:4px 0}
 .bx{max-width:560px}
+
+/* Marcador +/– dos blocos que abrem e fecham (sem a setinha) */
+details.mm>summary{list-style:none;display:flex;align-items:center;gap:6px}
+details.mm>summary::-webkit-details-marker{display:none}
+details.mm>summary::marker{content:''}
+details.mm>summary::before{content:'+';display:inline-flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;box-sizing:border-box;border:1px solid #6a7a6e;border-radius:2px;background:#fff;color:#1f4d30;font:700 12px/1 Arial,sans-serif}
+details.mm[open]>summary::before{content:'\2013'}
+.fn{color:#556;font-size:11px}
+/* Campo de classe com busca */
+.cb{position:relative;display:flex;align-items:center;margin-top:4px;background:#fff;border:1px solid #8a998d;border-radius:4px}
+.cb .cbi{margin:0;border:0;border-radius:0;padding-right:36px;min-width:0;flex:1}
+.cb:focus-within{outline:2px solid #1f4d30;outline-offset:-1px}
+.cb .cbi:focus{outline:none}
+.cba{position:absolute;right:0;top:0;bottom:0;width:36px;background:none;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.cbl{position:absolute;left:0;right:0;top:100%;z-index:5;max-height:260px;overflow:auto;margin:2px 0 0;padding:4px 0;list-style:none;background:#fff;border:1px solid #8a998d;border-radius:4px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.cbl li{padding:9px 12px;cursor:pointer;font-size:14px;font-weight:400}
+.cbl li:hover,.cbl li.on{background:#e2ebe3}
+.cbl li[data-v="Outro"]{border-top:1px solid #e1e7e2}
+/* Anexos por arquivo */
+.lk{flex-wrap:wrap;padding:4px 0}
+.lk input[name=anexo_titulo]{flex:1 1 200px}
+.lk input[name=anexo_url]:not([type=hidden]){flex:2 1 260px}
+.arq .st{flex:2 1 220px;font-size:12px;color:#445}
+.arq[data-estado=erro] .st{color:#a12622;font-weight:600}
+/* Visualizador */
+.vimg{max-width:100%;height:auto;display:block;margin:0 auto}
+.vpg{display:block;margin:0 auto 12px;max-width:100%;border:1px solid #cfd8d1;background:#fff}
+.vtxt{white-space:pre-wrap;word-break:break-word;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:0}

@@ -1,5 +1,8 @@
 (() => {
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const MAX_ARQ = 10 * 1024 * 1024;
+
 // Editor de texto formatado
 $$('[data-rte]').forEach(b => {
   const ed = $('.ed', b), hid = $('input[type=hidden]', b), mn = $('.mn', b), ab = $('[data-al]', b);
@@ -13,7 +16,8 @@ $$('[data-rte]').forEach(b => {
   }
   const f = b.closest('form'); if (f) f.addEventListener('submit', () => { hid.value = ed.innerHTML; });
 });
-// Requeridos (lista com adicionar/excluir)
+
+// Polo passivo (lista com adicionar/excluir)
 const req = $('#req');
 if (req) {
   const lista = $('#reqs');
@@ -29,7 +33,8 @@ if (req) {
   req.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
   req.closest('form').addEventListener('submit', add);
 }
-// Anexos por link
+
+// Anexos: link
 $$('[data-addlink]').forEach(btn => {
   btn.onclick = () => {
     const d = document.createElement('div'); d.className = 'lk';
@@ -38,17 +43,172 @@ $$('[data-addlink]').forEach(btn => {
     $(btn.dataset.addlink).append(d);
   };
 });
-// Classe: "Outro" libera a escrita no próprio campo
-const cs = $('#classe'), co = $('#classe_outro');
-if (cs && co) {
-  cs.addEventListener('change', () => { if (cs.value === 'Outro') { cs.hidden = true; co.hidden = false; co.focus(); } });
-  co.addEventListener('blur', () => { if (!co.value.trim()) { co.hidden = true; cs.hidden = false; cs.value = ''; } });
+
+// Anexos: arquivo (enviado em partes; fica pronto antes de protocolar/lançar)
+const tam = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+const base64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(new Error('Não foi possível ler o arquivo.')); r.readAsDataURL(f); });
+const postJson = async (url, body, txt) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': txt ? 'text/plain' : 'application/json' }, body: txt ? body : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || 'Falha no envio do arquivo.');
+  return j;
+};
+async function envia(f, d) {
+  const st = $('.st', d), url = $('[name=anexo_url]', d), tt = $('[name=anexo_titulo]', d);
+  d.dataset.estado = 'enviando'; url.value = '';
+  try {
+    if (f.size > MAX_ARQ) throw new Error('O arquivo excede o limite de 10 MB.');
+    st.textContent = 'Preparando…';
+    const ini = await postJson('/upload/iniciar', { nome: f.name, tamanho: f.size });
+    const b = await base64(f), n = Math.ceil(b.length / ini.parte);
+    for (let i = 0; i < n; i++) {
+      st.textContent = 'Enviando… ' + Math.round(i / n * 100) + '%';
+      await postJson('/upload/' + ini.id + '/' + i, b.slice(i * ini.parte, (i + 1) * ini.parte), true);
+    }
+    await postJson('/upload/' + ini.id + '/fim', {});
+    url.value = 'arquivo:' + ini.id; d.dataset.estado = 'ok';
+    if (!tt.value.trim()) tt.value = f.name.replace(/\.[^.]+$/, '');
+    st.textContent = f.name + ' (' + tam(f.size) + ') – enviado';
+  } catch (e) { d.dataset.estado = 'erro'; st.textContent = e.message; }
 }
+$$('[data-addfile]').forEach(btn => {
+  btn.onclick = () => {
+    const d = document.createElement('div'); d.className = 'lk arq'; d.dataset.estado = 'vazio';
+    d.innerHTML = '<input name="anexo_titulo" placeholder="Título" aria-label="Título do arquivo"><input type="hidden" name="anexo_url"><span class="st">Nenhum arquivo escolhido</span><button type="button" class="bs sel">Escolher arquivo</button><button type="button" class="bl rm">Remover</button><input type="file" hidden>';
+    const fi = $('input[type=file]', d);
+    $('.sel', d).onclick = () => fi.click();
+    $('.rm', d).onclick = () => d.remove();
+    fi.onchange = () => { if (fi.files[0]) envia(fi.files[0], d); };
+    $(btn.dataset.addfile).append(d);
+    fi.click();
+  };
+});
+$$('form').forEach(f => f.addEventListener('submit', e => {
+  const ruim = $$('.arq', f).find(d => d.dataset.estado !== 'ok');
+  if (ruim) {
+    e.preventDefault();
+    $('.st', ruim).textContent = ruim.dataset.estado === 'enviando' ? 'Aguarde o envio terminar.' : 'Escolha o arquivo ou remova esta linha.';
+    ruim.scrollIntoView({ block: 'center' });
+  }
+}));
+
+// Classe: caixa de busca (digite e a lista vai diminuindo); "Outro" libera a escrita livre
+$$('[data-cb]').forEach(cb => {
+  const inp = $('.cbi', cb), lst = $('.cbl', cb), btn = $('.cba', cb), opts = $$('li', lst);
+  const [hv, ho] = $$('input[type=hidden]', cb);
+  let outro = cb.hasAttribute('data-livre'), ativo = -1;
+  const vis = () => opts.filter(o => !o.hidden);
+  const marca = i => { opts.forEach(o => o.classList.remove('on')); ativo = i; const o = vis()[i]; if (o) { o.classList.add('on'); o.scrollIntoView({ block: 'nearest' }); } };
+  const abre = () => { lst.hidden = false; inp.setAttribute('aria-expanded', 'true'); };
+  const fecha = () => { lst.hidden = true; inp.setAttribute('aria-expanded', 'false'); marca(-1); };
+  const todos = () => opts.forEach(o => { o.hidden = false; });
+  const filtra = () => { const q = norm(inp.value.trim()); opts.forEach(o => { o.hidden = !!q && o.dataset.v !== 'Outro' && !norm(o.textContent).includes(q); }); marca(-1); };
+  const valida = () => inp.setCustomValidity(inp.value.trim() && !outro && !hv.value ? 'Escolha uma classe da lista.' : '');
+  const avisa = () => cb.dispatchEvent(new CustomEvent('classe', { bubbles: true, detail: hv.value }));
+  const escolhe = li => {
+    if (li.dataset.v === 'Outro') { outro = true; hv.value = 'Outro'; ho.value = ''; inp.value = ''; fecha(); inp.focus(); }
+    else { outro = false; hv.value = li.dataset.v; ho.value = ''; inp.value = li.textContent; fecha(); }
+    valida(); avisa();
+  };
+  inp.addEventListener('input', () => {
+    if (outro) { ho.value = inp.value; valida(); return; }
+    hv.value = ''; filtra(); abre(); valida(); avisa();
+  });
+  btn.addEventListener('mousedown', e => e.preventDefault());
+  btn.addEventListener('click', () => {
+    if (!lst.hidden) { fecha(); return; }
+    todos(); marca(-1); abre(); inp.focus();
+  });
+  lst.addEventListener('mousedown', e => e.preventDefault());
+  lst.addEventListener('click', e => { const li = e.target.closest('li'); if (li) escolhe(li); });
+  inp.addEventListener('keydown', e => {
+    const v = vis();
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (outro) return;
+      e.preventDefault(); if (lst.hidden) { filtra(); abre(); }
+      marca(e.key === 'ArrowDown' ? Math.min(ativo + 1, vis().length - 1) : Math.max(ativo - 1, 0));
+    } else if (e.key === 'Enter' && !lst.hidden) {
+      e.preventDefault();
+      const so = v.filter(o => o.dataset.v !== 'Outro');
+      if (v[ativo]) escolhe(v[ativo]); else if (so.length === 1) escolhe(so[0]);
+    } else if (e.key === 'Escape') fecha();
+  });
+  inp.addEventListener('blur', () => {
+    fecha();
+    const t = norm(inp.value.trim());
+    if (!outro && t && !hv.value) { const o = opts.find(o => o.dataset.v !== 'Outro' && (norm(o.dataset.v) === t || norm(o.dataset.n) === t)); if (o) escolhe(o); }
+    valida();
+  });
+  valida();
+});
+
+// Nomes dos polos (ativo/passivo) mudam conforme a classe escolhida
+$$('form[data-polos]').forEach(f => {
+  const mapa = JSON.parse(f.dataset.polos), hv = $('[data-cb] input[type=hidden]', f);
+  const aplica = () => {
+    const [a, p] = mapa[hv.value] || ['Requerente', 'Requerido'];
+    [['a', a], ['p', p]].forEach(([k, nome]) => {
+      const bloco = $('[data-polo-' + k + ']', f), lab = $('[data-lab-' + k + ']', f);
+      if (lab && nome) lab.textContent = nome;
+      if (bloco) { bloco.hidden = !nome; $$('input,textarea,button', bloco).forEach(x => { x.disabled = !nome; }); }
+    });
+  };
+  f.addEventListener('classe', aplica); aplica();
+});
+
 // Barra de pesquisa
 const tp = $('#tipo');
 if (tp) {
-  const fx = () => { $('#cls').hidden = tp.value !== 'classe_numero'; $('#q').placeholder = { classe_numero: 'Digite o número do processo (ex: 100)', numero_unico: 'Digite o número do processo', parte: 'Digite o nome da parte', advogado: 'Digite o nome do advogado' }[tp.value]; };
+  const fx = () => { $('#cls').hidden = tp.value !== 'classe_numero'; $('#q').placeholder = { classe_numero: 'Digite o número do processo (ex: 01)', numero_unico: 'Digite o número do processo', parte: 'Digite o nome da parte', advogado: 'Digite o nome do advogado' }[tp.value]; };
   tp.onchange = fx; fx();
 }
 $$('[data-back]').forEach(b => b.onclick = () => history.back());
+
+// Visualizador interno de arquivos
+const visor = $('#visor');
+if (visor) {
+  const { id, tipo, mime, nome } = visor.dataset, n = +visor.dataset.partes;
+  let dados;
+  const carrega = async () => {
+    if (dados) return dados;
+    const partes = [];
+    for (let i = 0; i < n; i++) {
+      const r = await fetch('/arquivo/' + id + '/parte/' + i);
+      if (!r.ok) throw new Error('Não foi possível carregar o arquivo.');
+      partes.push(await r.text());
+    }
+    const bin = atob(partes.join('')), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return (dados = u8);
+  };
+  const blobUrl = async () => URL.createObjectURL(new Blob([await carrega()], { type: mime }));
+  $('[data-baixar]').onclick = async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { const a = document.createElement('a'); a.href = await blobUrl(); a.download = nome; document.body.append(a); a.click(); a.remove(); }
+    catch (er) { alert(er.message); }
+    b.disabled = false;
+  };
+  const msg = t => { visor.replaceChildren(Object.assign(document.createElement('p'), { textContent: t })); };
+  (async () => {
+    try {
+      if (tipo === 'out') return msg('Este tipo de arquivo não tem visualização. Use o botão Baixar.');
+      if (tipo === 'img') { const i = Object.assign(document.createElement('img'), { src: await blobUrl(), alt: nome, className: 'vimg' }); return visor.replaceChildren(i); }
+      if (tipo === 'txt') { const p = Object.assign(document.createElement('pre'), { className: 'vtxt', textContent: new TextDecoder().decode(await carrega()) }); return visor.replaceChildren(p); }
+      if (tipo === 'aud' || tipo === 'vid') { const m = Object.assign(document.createElement(tipo === 'aud' ? 'audio' : 'video'), { src: await blobUrl(), controls: true, className: 'vimg' }); return visor.replaceChildren(m); }
+      // PDF: leitor embutido (funciona também no celular)
+      const bytes = await carrega();
+      const pdfjs = await import('/pdfjs/pdf.min.js');
+      pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.js';
+      const doc = await pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+      visor.replaceChildren();
+      for (let i = 1; i <= doc.numPages; i++) {
+        const pg = await doc.getPage(i), larg = Math.max(visor.clientWidth, 280), v1 = pg.getViewport({ scale: 1 });
+        const esc = Math.min(larg / v1.width, 2), dpr = window.devicePixelRatio || 1, vp = pg.getViewport({ scale: esc * dpr });
+        const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.className = 'vpg'; cv.style.width = Math.floor(v1.width * esc) + 'px';
+        visor.append(cv);
+        await pg.render({ canvasContext: cv.getContext('2d'), canvas: cv, viewport: vp }).promise;
+      }
+    } catch (er) { msg('Não foi possível exibir este arquivo aqui. Use o botão Baixar. (' + er.message + ')'); }
+  })();
+}
 })();

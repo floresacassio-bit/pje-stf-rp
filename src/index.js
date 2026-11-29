@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { html, raw, fmt, limpa, sorteia, assina, confere } from './util.js';
-import { pagina, tag, rte, sigiloTag, MIN, CLASSES } from './layout.js';
+import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse } from './layout.js';
 
 const app = new Hono();
 const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
-const txt = (s, n = 300) => String(s || '').trim().slice(0, n);
+const txt = (s, n = 300) => String(s || '').replace(/\|/g, '').trim().slice(0, n);
 const up = (s, n = 120) => txt(s, n).toUpperCase();
 const isAdmin = (env, id) => (env.ADMIN_IDS || '').split(',').map(x => x.trim()).filter(Boolean).includes(id);
 const agora = () => new Date().toISOString();
@@ -18,8 +18,36 @@ const TITULOS_MIN = ['DESPACHO', 'DECISÃO MONOCRÁTICA', 'DECISÃO LIMINAR', 'E
 // Acrescenta um andamento (usar dentro de db.batch)
 const mov = (db, pid, t, d, r, cont) => db.prepare('INSERT INTO andamentos(processo_id,seq,quando,titulo,descricao,responsavel,conteudo) VALUES(?,(SELECT COALESCE(MAX(seq),0)+1 FROM andamentos WHERE processo_id=?),?,?,?,?,?)').bind(pid, pid, agora(), t, d || null, r, cont || null);
 const log = (c, acao, det) => c.env.DB.prepare('INSERT INTO logs(quando,admin_id,acao,detalhes) VALUES(?,?,?,?)').bind(agora(), c.get('u').id, acao, det || '').run();
-const linksDe = b => { const t = arr(b.anexo_titulo), u = arr(b.anexo_url), out = []; t.forEach((x, i) => { const url = txt(u[i], 500); if (/^https?:\/\//i.test(url)) out.push([txt(x, 120) || 'Link', url]); }); return out; };
+// ---------- Arquivos enviados (guardados no D1, em partes de texto base64) ----------
+const MAX_ARQ = 10 * 1024 * 1024, PARTE = 400000;
+const BLOQ = /\.(exe|bat|cmd|com|scr|msi|js|mjs|vbs|vbe|ps1|jar|dll|sh|apk|lnk|reg|hta|cpl|html?|svg)$/i;
+const MIMES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', mp4: 'video/mp4', webm: 'video/webm' };
+const mimeDe = nome => MIMES[(nome.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
+let tabelasArq;
+const garanteArquivos = db => tabelasArq ||= db.batch([
+  db.prepare('CREATE TABLE IF NOT EXISTS arquivos(id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, mime TEXT NOT NULL, tamanho INTEGER NOT NULL, dono TEXT NOT NULL, criado TEXT NOT NULL, completo INTEGER NOT NULL DEFAULT 0)'),
+  db.prepare('CREATE TABLE IF NOT EXISTS arquivo_partes(arquivo_id INTEGER NOT NULL, n INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY(arquivo_id, n))'),
+]).catch(e => { tabelasArq = null; throw e; });
+// Anexos de um envio: links https e arquivos já enviados por este usuário (titulo + url, vindos em pares)
+async function anexosDe(c, b) {
+  const t = arr(b.anexo_titulo), u = arr(b.anexo_url), out = [];
+  if (u.some(x => /^arquivo:/.test(x))) await garanteArquivos(c.env.DB);
+  for (let i = 0; i < t.length && out.length < 20; i++) {
+    const url = txt(u[i], 500), titulo = txt(t[i], 120);
+    if (/^https?:\/\//i.test(url)) out.push([titulo || 'Link', url]);
+    else if (/^arquivo:\d+$/.test(url) && !out.some(x => x[1] === url)) {
+      const f = await c.env.DB.prepare("SELECT nome FROM arquivos WHERE id=? AND dono=? AND completo=1 AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id)").bind(+url.slice(8), c.get('u').id).first();
+      if (f) out.push([titulo || f.nome, url]);
+    }
+  }
+  return out;
+}
+const ANEXOS_UI = raw('<div id="links"></div><p style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="bs" data-addfile="#links">+ Arquivo</button><button type="button" class="bs" data-addlink="#links">+ Link</button></p>');
 const salvaAnexos = (db, aid, links) => links.map(([t, u]) => db.prepare('INSERT INTO anexos(andamento_id,titulo,url) VALUES(?,?,?)').bind(aid, t, u));
+// Polos (ativo/passivo) de um processo, conforme a classe
+const rotulosDe = classe => { const [a, p] = polosDe(classe); return { a, p }; };
+// Lê a classe enviada pelo campo de classe (lista ou "Outro")
+const classeDe = (b, padrao = '') => { const v = txt(b.classe, 40); if (v === 'Outro') return txt(b.classe_outro, 40) || padrao; return classeInfo(v) ? v : padrao; };
 
 function podeVer(u, p) {
   if (p.sigilo === 'publico') return true;
@@ -40,16 +68,21 @@ app.use('*', async (c, next) => {
   const tok = getCookie(c, 'sid'); const s = tok && c.env.SESSION_SECRET ? await confere(tok, c.env.SESSION_SECRET) : null;
   let u = null;
   if (s) {
-    u = { id: s.id, nome: s.nome, admin: isAdmin(c.env, s.id) };
+    u = { id: s.id, nome: s.nome, admin: isAdmin(c.env, s.id), oab: !!s.oab };
     u.perfis = (await c.env.DB.prepare('SELECT * FROM perfis WHERE discord_id=?').bind(s.id).all()).results;
     u.ministro = await c.env.DB.prepare('SELECT * FROM ministros WHERE discord_id=?').bind(s.id).first();
+    // Nome exibido: o do cadastro interno (nunca o apelido do Discord, quando já houver cadastro)
+    const p0 = u.perfis.find(x => !x.npc) || u.perfis[0];
+    u.nome = p0 ? p0.nome : u.ministro ? u.ministro.nome : s.nome;
+    // Precisa concluir o cadastro interno (nome e OAB)?
+    u.pendente = !u.admin && !u.ministro && (!u.perfis.length || u.perfis.some(x => !x.npc && !x.oab));
   }
   c.set('u', u);
   await next();
-  c.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  c.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   c.header('X-Content-Type-Options', 'nosniff'); c.header('Referrer-Policy', 'same-origin');
 });
-const entrar = async (c, id, nome) => setCookie(c, 'sid', await assina({ id, nome, exp: Date.now() + 7 * 864e5 }, c.env.SESSION_SECRET), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 604800, secure: new URL(c.req.url).protocol === 'https:' });
+const entrar = async (c, id, nome, extra = {}) => setCookie(c, 'sid', await assina({ id, nome, exp: Date.now() + 7 * 864e5, ...extra }, c.env.SESSION_SECRET), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 604800, secure: new URL(c.req.url).protocol === 'https:' });
 
 // ---------- Login com Discord ----------
 app.get('/login', c => {
@@ -65,30 +98,59 @@ app.get('/auth/callback', async c => {
   if (!r.ok) return falha(c, 'O Discord recusou o login. Tente novamente.');
   const auth = { Authorization: 'Bearer ' + (await r.json()).access_token };
   const me = await (await fetch('https://discord.com/api/users/@me', { headers: auth })).json();
-  const db = c.env.DB; let nome = up(me.global_name || me.username);
-  const tem = await db.prepare('SELECT (SELECT COUNT(*) FROM perfis WHERE discord_id=?) AS p, (SELECT COUNT(*) FROM ministros WHERE discord_id=?) AS m').bind(me.id, me.id).first();
-  if (!isAdmin(c.env, me.id) && !tem.p && !tem.m) {
-    // Primeiro acesso: só quem tem o cargo de OAB no servidor cria cadastro
+  const db = c.env.DB, nome = up(me.global_name || me.username), admin = isAdmin(c.env, me.id);
+  const tem = await db.prepare("SELECT (SELECT COUNT(*) FROM perfis WHERE discord_id=?) AS p, (SELECT COUNT(*) FROM ministros WHERE discord_id=?) AS m, (SELECT COUNT(*) FROM perfis WHERE discord_id=? AND npc=0 AND (oab IS NULL OR oab='')) AS i").bind(me.id, me.id, me.id).first();
+  deleteCookie(c, 'st', { path: '/' });
+  if (!admin && !tem.p && !tem.m) {
+    // Primeiro acesso: só quem tem o cargo de OAB no servidor pode se cadastrar.
+    // O cadastro em si (nome e OAB) é preenchido dentro do site, em /cadastro.
     const m = await fetch(`https://discord.com/api/users/@me/guilds/${c.env.DISCORD_GUILD_ID}/member`, { headers: auth });
     const mem = m.ok ? await m.json() : null;
     if (!mem || !(mem.roles || []).includes(c.env.DISCORD_OAB_ROLE_ID)) return falha(c, 'O cadastro está disponível apenas para quem possui o cargo de OAB no servidor.');
-    nome = up(mem.nick || me.global_name || me.username);
-    await db.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,NULL,0)').bind(me.id, nome).run();
+    await entrar(c, me.id, nome, { oab: 1 });
+    return c.redirect('/cadastro');
   }
-  await entrar(c, me.id, nome); deleteCookie(c, 'st', { path: '/' });
-  return c.redirect('/meus');
+  await entrar(c, me.id, nome);
+  return c.redirect(!admin && !tem.m && tem.i ? '/cadastro' : '/meus');
 });
 app.get('/sair', c => { deleteCookie(c, 'sid', { path: '/' }); return c.redirect('/'); });
 // Somente para testes locais (DEV_LOGIN só existe no arquivo .dev.vars do seu computador)
 app.get('/dev-login', async c => {
   if (c.env.DEV_LOGIN !== '1') return c.notFound();
   const id = c.req.query('id') || '1', nome = up(c.req.query('nome') || 'USUARIO TESTE');
+  if (c.req.query('pend') === '1') { await entrar(c, id, nome, { oab: 1 }); return c.redirect('/cadastro'); }
   if (c.req.query('perfil') === '1' && !(await c.env.DB.prepare('SELECT 1 FROM perfis WHERE discord_id=?').bind(id).first())) await c.env.DB.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,0)').bind(id, nome, '0001').run();
   await entrar(c, id, nome); return c.redirect('/');
 });
 
+// ---------- Cadastro interno (primeiro acesso) ----------
+function dadosCadastro(c) {
+  const u = c.get('u');
+  if (!u) return { ir: c.redirect('/login') };
+  if (u.perfis.some(x => !x.npc && x.oab)) return { ir: c.redirect('/meus') };
+  const inc = u.perfis.find(x => !x.npc && !x.oab) || null;
+  if (!u.admin && !u.oab && !inc) return { ir: c.redirect('/login') };
+  return { u, inc };
+}
+app.get('/cadastro', c => {
+  const d = dadosCadastro(c); if (d.ir) return d.ir;
+  return pagina(c, 'Cadastro', 'Cadastro de advogado', html`<div class="cd"><h2>Cadastro de advogado</h2><p>Para usar o PJe, conclua seu cadastro. Essas informações aparecem nos processos em que você atuar.</p><form method="post" action="/cadastro"><div class="bx"><label>Nome completo<input name="nome" required maxlength="80" autocomplete="off" style="text-transform:uppercase" value="${d.inc ? d.inc.nome : ''}"></label><label>Número da OAB-RP<input name="oab" required maxlength="8" inputmode="numeric" autocomplete="off"></label></div><button class="btn">Concluir cadastro</button></form></div>`);
+});
+app.post('/cadastro', async c => {
+  const d = dadosCadastro(c); if (d.ir) return d.ir;
+  const b = await c.req.parseBody(), db = c.env.DB;
+  const nome = up(String(b.nome || '').replace(/\s+/g, ' '), 80), oab = txt(b.oab, 8);
+  if (nome.length < 3) return falha(c, 'Informe seu nome completo.');
+  if (!/^\d{1,8}$/.test(oab)) return falha(c, 'Informe o número da OAB-RP usando apenas números.');
+  const dup = await db.prepare('SELECT 1 FROM perfis WHERE oab=? AND discord_id!=?').bind(oab, d.u.id).first();
+  if (dup) return falha(c, 'Este número de OAB-RP já está cadastrado por outro usuário. Procure a administração se houver erro.');
+  if (d.inc) await db.prepare('UPDATE perfis SET nome=?,oab=? WHERE id=?').bind(nome, oab, d.inc.id).run();
+  else await db.prepare('INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,0)').bind(d.u.id, nome, oab).run();
+  return volta(c, '/meus', 'Cadastro concluído. Bem-vindo(a), ' + nome + '.');
+});
+
 // ---------- Consulta pública ----------
-const tabelaProc = rows => html`<div class="sc"><table><tr><th>Processo</th><th>Assunto</th><th>Relator(a)</th><th>Autuação</th><th>Situação</th></tr>${rows.map((p, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td><a href="/processo/${p.numero}"><b>${p.classe} ${p.numero}</b></a></td><td>${p.sigilo === 'publico' ? p.assunto : 'Conteúdo restrito'}</td><td>${MIN(p.relator)}</td><td>${fmt(p.autuado_em)}</td><td>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}</td></tr>`)}</table></div>`;
+const tabelaProc = rows => html`<div class="sc"><table><tr><th>Processo</th><th>Assunto</th><th>Relator(a)</th><th>Autuação</th><th>Situação</th></tr>${rows.map((p, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td><a href="/processo/${p.numero}"><b>${p.classe} ${NUM(p.numero)}</b></a></td><td>${p.sigilo === 'publico' ? p.assunto : 'Conteúdo restrito'}</td><td>${MIN(p.relator)}</td><td>${fmt(p.autuado_em)}</td><td>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}</td></tr>`)}</table></div>`;
 app.get('/', async c => {
   const tipo = c.req.query('tipo') || 'classe_numero', classe = c.req.query('classe') || '', q = txt(c.req.query('q'), 100);
   const w = [], b = [];
@@ -96,11 +158,11 @@ app.get('/', async c => {
   else if (tipo === 'advogado' && q) { w.push('EXISTS(SELECT 1 FROM perfis x WHERE x.id=p.perfil_id AND x.nome LIKE ?)'); b.push('%' + q + '%'); }
   else if (tipo === 'classe_numero' || tipo === 'numero_unico') {
     if (q) { const n = parseInt(q, 10); if (!Number.isFinite(n)) return falha(c, 'Digite apenas o número do processo.'); w.push('p.numero=?'); b.push(n); }
-    if (tipo === 'classe_numero' && classe) { w.push('p.classe=?'); b.push(classe); }
+    if (tipo === 'classe_numero' && classeInfo(classe)) { w.push('p.classe=?'); b.push(classe); }
   }
   const rows = (await c.env.DB.prepare(`SELECT p.*,m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY p.numero DESC LIMIT ${w.length ? 50 : 15}`).bind(...b).all()).results;
   const opt = (v, t, s) => html`<option value="${v}" ${s === v ? 'selected' : ''}>${t}</option>`;
-  return pagina(c, 'Consulta pública', 'Consulta pública', html`<div class="cd"><h2>Consulta processual</h2><form method="get" action="/" style="display:flex;flex-wrap:wrap;border:1px solid #8a998d;border-radius:6px;overflow:hidden;background:#fff"><select id="tipo" name="tipo" aria-label="Tipo de pesquisa" style="margin:0;border:0;border-right:1px solid #cfd8d1;border-radius:0;width:auto;min-width:220px">${opt('classe_numero', 'Por Classe e Número', tipo)}${opt('numero_unico', 'Por Número Único', tipo)}${opt('parte', 'Por Parte', tipo)}${opt('advogado', 'Por Advogado', tipo)}</select><select id="cls" name="classe" aria-label="Classe" style="margin:0;border:0;border-right:1px solid #cfd8d1;border-radius:0;width:auto;min-width:140px"><option value="">Classe</option>${CLASSES.map(x => opt(x, x, classe))}</select><input id="q" name="q" value="${q}" aria-label="Pesquisa" style="margin:0;border:0;border-radius:0;flex:1 1 240px;min-width:0"><button class="btn" style="border-radius:0">Pesquisar</button></form></div><div class="cd"><h2>${w.length ? 'Resultado da pesquisa' : 'Processos recentes'}</h2>${rows.length ? tabelaProc(rows) : html`<p>Nenhum processo encontrado.</p>`}</div><p class="nt">Em processos sigilosos, número, classe e relator ficam visíveis; o conteúdo é restrito. Ambiente fictício de simulação (RP).</p>`);
+  return pagina(c, 'Consulta pública', 'Consulta pública', html`<div class="cd"><h2>Consulta processual</h2><form method="get" action="/" style="display:flex;flex-wrap:wrap;border:1px solid #8a998d;border-radius:6px;overflow:hidden;background:#fff"><select id="tipo" name="tipo" aria-label="Tipo de pesquisa" style="margin:0;border:0;border-right:1px solid #cfd8d1;border-radius:0;width:auto;min-width:220px">${opt('classe_numero', 'Por Classe e Número', tipo)}${opt('numero_unico', 'Por Número Único', tipo)}${opt('parte', 'Por Parte', tipo)}${opt('advogado', 'Por Advogado', tipo)}</select>${comboClasse({ valor: classe, outro: false, obrigatorio: false, id: 'cls', placeholder: 'Classe', estilo: 'min-width:300px;margin:0;border:0;border-right:1px solid #cfd8d1;border-radius:0;align-self:stretch' })}<input id="q" name="q" value="${q}" aria-label="Pesquisa" style="margin:0;border:0;border-radius:0;flex:1 1 240px;min-width:0"><button class="btn" style="border-radius:0">Pesquisar</button></form></div><div class="cd"><h2>${w.length ? 'Resultado da pesquisa' : 'Processos recentes'}</h2>${rows.length ? tabelaProc(rows) : html`<p>Nenhum processo encontrado.</p>`}</div><p class="nt">Em processos sigilosos, número, classe e relator ficam visíveis; o conteúdo é restrito. Ambiente fictício de simulação (RP).</p>`);
 });
 
 // ---------- Processo ----------
@@ -108,29 +170,31 @@ app.get('/processo/:n', async c => {
   const db = c.env.DB, u = c.get('u'), n = parseInt(c.req.param('n'), 10);
   const p = await db.prepare('SELECT p.*,m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id WHERE p.numero=?').bind(n).first();
   if (!p) return pagina(c, 'Processo não encontrado', 'Processo', html`<div class="cd">Processo não encontrado.</div>`, 404);
-  const ver = podeVer(u, p), titulo = `${p.classe} ${p.numero}`;
-  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${p.classe} – Autuado em ${fmt(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
+  const ver = podeVer(u, p), titulo = `${p.classe} ${NUM(p.numero)}`;
+  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${fmt(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
   if (!ver) return pagina(c, titulo, 'Processo', html`${topo()}<div class="cd"><h2>Processo em ${p.sigilo === 'absoluto' ? 'sigilo absoluto' : 'segredo de justiça'}</h2><p>O conteúdo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p></div>`);
   const partes = (await db.prepare('SELECT * FROM partes WHERE processo_id=? ORDER BY id').bind(p.id).all()).results;
   const adv = p.perfil_id ? await db.prepare('SELECT * FROM perfis WHERE id=?').bind(p.perfil_id).first() : null;
   const lista = polo => partes.filter(x => x.polo === polo).map(x => x.nome).join(' / ') || '–';
   const ands = (await db.prepare('SELECT * FROM andamentos WHERE processo_id=? ORDER BY seq DESC').bind(p.id).all()).results;
   const anx = (await db.prepare('SELECT * FROM anexos WHERE andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?)').bind(p.id).all()).results;
-  const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px"><div><small>AUTOR(A/ES)</small><br><b>${lista('autor')}</b></div><div><small>REQUERIDO(S)</small><br><b>${lista('requerido')}</b></div><div><small>ADV.(A/S)</small><br><b>${adv ? adv.nome + (adv.oab ? ' (OAB-RP ' + adv.oab + ')' : '') : '–'}</b></div></div>`;
-  const linhas = ands.map((a, i) => { const ax = anx.filter(x => x.andamento_id === a.id); return html`<tr class="${i % 2 ? 'z' : ''}"><td>${ax.length ? html`<details><summary>+ Arquivos</summary>${ax.map(x => html`<div><a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a></div>`)}</details>` : ''}</td><td>${a.seq}</td><td>${fmt(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${a.conteudo ? html`<details><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${a.responsavel}</td></tr>`; });
+  const rot = rotulosDe(p.classe);
+  const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${adv ? adv.nome + (adv.oab ? ' (OAB-RP ' + adv.oab + ')' : '') : '–'}</b></div></div>`;
+  const linhas = ands.map((a, i) => { const ax = anx.filter(x => x.andamento_id === a.id); return html`<tr class="${i % 2 ? 'z' : ''}"><td>${ax.length ? html`<details class="mm"><summary>Arquivos</summary>${ax.map(x => /^arquivo:\d+$/.test(x.url) ? html`<div><a href="/arquivo/${x.url.slice(8)}">${x.titulo}</a></div>` : html`<div><a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a></div>`)}</details>` : ''}</td><td>${a.seq}</td><td>${fmt(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${respHtml(a.responsavel)}</td></tr>`; });
   // Ferramentas por perfil
   const eRel = u && u.ministro && (u.ministro.id === p.relator_id);
   const ePart = u && u.perfis.some(x => x.id === p.perfil_id);
-  const links = html`<div id="links"></div><p><button type="button" class="bs" data-addlink="#links">+ Link</button></p>`;
+  const links = ANEXOS_UI;
   const sig = podeSigilo(u, p) ? html`<div class="cd"><h2>Nível de sigilo</h2><form class="il" method="post" action="/processo/${p.numero}/sigilo"><select name="nivel" aria-label="Nível de sigilo"><option value="publico" ${p.sigilo === 'publico' ? 'selected' : ''}>Público</option><option value="segredo" ${p.sigilo === 'segredo' ? 'selected' : ''}>Segredo de justiça</option><option value="absoluto" ${p.sigilo === 'absoluto' ? 'selected' : ''}>Sigilo absoluto</option></select><button class="bs">Alterar</button></form></div>` : '';
-  const movForm = (u && (u.admin || eRel || ePart)) ? html`<div class="cd"><h2>${u.admin ? 'Lançar movimentação (administração)' : eRel ? 'Lançar movimentação' : 'Peticionar'}</h2><form method="post" action="/processo/${p.numero}/movimentar"><div class="bx">${u.admin ? html`<label>Atuar como (nome; vazio = SISTEMA PJe)<input name="responsavel"></label>` : ''}${eRel && !u.admin ? html`<label>Tipo<select name="titulo_sel">${TITULOS_MIN.map(x => html`<option>${x}</option>`)}</select></label>` : ''}<label>${eRel && !u.admin ? 'Título (se “Outro”)' : 'Título da movimentação'}<input name="titulo_livre"></label>${u.admin ? html`<label>Descrição curta<input name="descricao"></label>` : ''}</div>${rte('conteudo', 'Conteúdo')}${links}<button class="btn">Lançar</button></form></div>` : '';
+  const movForm = (u && (u.admin || eRel || ePart)) ? html`<div class="cd"><h2>${u.admin ? 'Lançar movimentação (administração)' : eRel ? 'Lançar movimentação' : 'Peticionar'}</h2><form method="post" action="/processo/${p.numero}/movimentar"><div class="bx">${u.admin ? html`<label>Atuar como (nome; vazio = SISTEMA PJe)<input name="responsavel"></label><label>Função de quem atua (ex.: Procurador-Geral da República)<input name="funcao" list="funcoes"></label><datalist id="funcoes">${FUNCOES.map(x => html`<option value="${x}"></option>`)}</datalist>` : ''}${eRel && !u.admin ? html`<label>Tipo<select name="titulo_sel">${TITULOS_MIN.map(x => html`<option>${x}</option>`)}</select></label>` : ''}<label>${eRel && !u.admin ? 'Título (se “Outro”)' : 'Título da movimentação'}<input name="titulo_livre"></label>${u.admin ? html`<label>Descrição curta<input name="descricao"></label>` : ''}</div>${rte('conteudo', 'Conteúdo')}${links}<button class="btn">Lançar</button></form></div>` : '';
   const adm = u && u.admin ? await painelAdminProcesso(db, p, partes) : '';
   return pagina(c, titulo, 'Processo', html`${topo(partesHtml)}<div class="cd"><h2>Andamentos</h2><div class="sc"><table><tr><th>Anexos</th><th>Seq.</th><th>Data/hora</th><th>Movimentação</th><th>Responsável</th></tr>${linhas}</table></div></div>${movForm}${sig}${adm}`);
 });
 async function painelAdminProcesso(db, p, partes) {
   const mins = (await db.prepare("SELECT * FROM ministros WHERE status!='vago' ORDER BY nome").all()).results;
   const ls = polo => partes.filter(x => x.polo === polo).map(x => x.nome).join('\n');
-  return html`<details class="cd"><summary>Retificar dados (administração)</summary><form method="post" action="/processo/${p.numero}/retificar" style="margin-top:12px"><div class="bx"><label>Classe<input name="classe" value="${p.classe}"></label><label>Assunto<input name="assunto" value="${p.assunto}"></label><label>Autor(es) – um por linha<textarea name="autores" rows="2">${ls('autor')}</textarea></label><label>Requerido(s) – um por linha<textarea name="requeridos" rows="2">${ls('requerido')}</textarea></label><label>Etiquetas (separadas por vírgula, ex.: RÉU PRESO)<input name="etiquetas" value="${p.etiquetas}"></label><label>Situação<select name="situacao">${SITUACOES.map(x => html`<option ${x === p.situacao ? 'selected' : ''}>${x}</option>`)}</select></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1" ${p.liminar ? 'selected' : ''}>Sim</option></select></label></div>${rte('sintese', 'Síntese dos fatos', p.sintese)}${rte('pedido', 'Pedido', p.pedido)}<button class="btn">Salvar retificação</button></form></details><details class="cd"><summary>Redistribuir (administração)</summary><form class="il" method="post" action="/processo/${p.numero}/redistribuir" style="margin-top:12px"><select name="ministro" aria-label="Novo relator">${mins.map(m => html`<option value="${m.id}">${MIN(m.nome)}</option>`)}</select><input name="justificativa" placeholder="Justificativa" aria-label="Justificativa" required style="min-width:280px"><button class="bs">Redistribuir</button></form></details>`;
+  const rot = rotulosDe(p.classe);
+  return html`<details class="cd mm"><summary>Retificar dados (administração)</summary><form method="post" action="/processo/${p.numero}/retificar" data-polos="${POLOS_JSON}" style="margin-top:12px"><div class="bx"><label>Classe${comboClasse({ valor: p.classe })}</label><label>Assunto<input name="assunto" value="${p.assunto}"></label><div data-polo-a><label><span data-lab-a>${rot.a || 'Requerente'}</span> – um por linha<textarea name="autores" rows="2">${ls('autor')}</textarea></label></div><div data-polo-p><label><span data-lab-p>${rot.p || 'Requerido'}</span> – um por linha<textarea name="requeridos" rows="2">${ls('requerido')}</textarea></label></div><label>Etiquetas (separadas por vírgula, ex.: RÉU PRESO)<input name="etiquetas" value="${p.etiquetas}"></label><label>Situação<select name="situacao">${SITUACOES.map(x => html`<option ${x === p.situacao ? 'selected' : ''}>${x}</option>`)}</select></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1" ${p.liminar ? 'selected' : ''}>Sim</option></select></label></div>${rte('sintese', 'Síntese dos fatos', p.sintese)}${rte('pedido', 'Pedido', p.pedido)}<button class="btn">Salvar retificação</button></form></details><details class="cd mm"><summary>Redistribuir (administração)</summary><form class="il" method="post" action="/processo/${p.numero}/redistribuir" style="margin-top:12px"><select name="ministro" aria-label="Novo relator">${mins.map(m => html`<option value="${m.id}">${MIN(m.nome)}</option>`)}</select><input name="justificativa" placeholder="Justificativa" aria-label="Justificativa" required style="min-width:280px"><button class="bs">Redistribuir</button></form></details>`;
 }
 app.post('/processo/:n/sigilo', async c => {
   const u = c.get('u'), db = c.env.DB, n = parseInt(c.req.param('n'), 10);
@@ -139,7 +203,7 @@ app.post('/processo/:n/sigilo', async c => {
   const nivel = (await c.req.parseBody()).nivel; if (!['publico', 'segredo', 'absoluto'].includes(nivel)) return c.text('Nível inválido.', 400);
   const nome = { publico: 'PÚBLICO', segredo: 'SEGREDO DE JUSTIÇA', absoluto: 'SIGILO ABSOLUTO' }[nivel];
   await db.batch([db.prepare('UPDATE processos SET sigilo=? WHERE id=?').bind(nivel, p.id), mov(db, p.id, 'NÍVEL DE SIGILO ALTERADO', 'Novo nível: ' + nome + '.', 'SISTEMA PJe')]);
-  if (u.admin) await log(c, 'sigilo', `${p.classe} ${p.numero}: ${nome}`);
+  if (u.admin) await log(c, 'sigilo', `${p.classe} ${NUM(p.numero)}: ${nome}`);
   return volta(c, '/processo/' + n, 'Nível de sigilo alterado.');
 });
 app.post('/processo/:n/movimentar', async c => {
@@ -148,54 +212,127 @@ app.post('/processo/:n/movimentar', async c => {
   if (!p || !u) return c.text('Acesso negado.', 403);
   const eRel = u.ministro && u.ministro.id === p.relator_id, perfil = u.perfis.find(x => x.id === p.perfil_id), livre = up(b.titulo_livre);
   let titulo, resp, desc = null;
-  if (u.admin) { titulo = livre; resp = up(b.responsavel) || 'SISTEMA PJe'; desc = txt(b.descricao, 300); }
-  else if (eRel) { const sel = txt(b.titulo_sel, 80); titulo = sel === 'OUTRO' ? livre : sel; resp = MIN(u.ministro.nome); }
-  else if (perfil) { titulo = livre || 'PETIÇÃO'; resp = perfil.nome; }
+  if (u.admin) {
+    titulo = livre; desc = txt(b.descricao, 300);
+    const nomeAtor = up(b.responsavel), funcao = txt(b.funcao, 60);
+    if (nomeAtor && !funcao) return falha(c, 'Informe a função de quem atua (ex.: Procurador-Geral da República, Advogado, Ministro).');
+    resp = nomeAtor ? RESP(nomeAtor, funcao) : 'SISTEMA PJe';
+  }
+  else if (eRel) { const sel = txt(b.titulo_sel, 80); titulo = sel === 'OUTRO' ? livre : sel; resp = RESP(MIN(u.ministro.nome), u.ministro.presidente ? 'Presidente do STF' : 'Ministro'); }
+  else if (perfil) { titulo = livre || 'PETIÇÃO'; resp = RESP(perfil.nome, 'Advogado'); }
   else return c.text('Acesso negado.', 403);
   if (!titulo) return falha(c, 'Informe o título da movimentação.');
-  const r = await mov(db, p.id, titulo, desc, resp, limpa(b.conteudo || '')).run().then(() => db.prepare('SELECT MAX(id) AS id FROM andamentos WHERE processo_id=?').bind(p.id).first());
-  const ax = salvaAnexos(db, r.id, linksDe(b)); if (ax.length) await db.batch(ax);
-  if (u.admin) await log(c, 'movimentou', `${p.classe} ${p.numero}: ${titulo} (como ${resp})`);
+  const anx = await anexosDe(c, b);
+  const r = { id: (await mov(db, p.id, titulo, desc, resp, limpa(b.conteudo || '')).run()).meta.last_row_id };
+  const ax = salvaAnexos(db, r.id, anx); if (ax.length) await db.batch(ax);
+  if (u.admin) await log(c, 'movimentou', `${p.classe} ${NUM(p.numero)}: ${titulo} (como ${resp.replace('|', ', ')})`);
   return volta(c, '/processo/' + n, 'Movimentação lançada.');
+});
+
+// ---------- Upload e visualização de arquivos ----------
+const podeAnexar = u => u && (u.admin || u.ministro || u.perfis.length);
+const nPartes = tam => Math.ceil(Math.ceil(tam / 3) * 4 / PARTE);
+app.post('/upload/iniciar', async c => {
+  const u = c.get('u'); if (!podeAnexar(u)) return c.json({ erro: 'Acesso negado.' }, 403);
+  const db = c.env.DB; await garanteArquivos(db);
+  const b = await c.req.json().catch(() => ({}));
+  const nome = txt(b.nome, 120).replace(/[\\/:*?"<>]/g, '_'), tam = Math.floor(Number(b.tamanho));
+  if (!nome || !(tam > 0)) return c.json({ erro: 'Arquivo inválido.' }, 400);
+  if (tam > MAX_ARQ) return c.json({ erro: 'O arquivo excede o limite de 10 MB.' }, 413);
+  if (BLOQ.test(nome)) return c.json({ erro: 'Este tipo de arquivo não é permitido.' }, 400);
+  // limpa envios abandonados (não anexados a nenhum andamento, com mais de 1 dia)
+  const corte = new Date(Date.now() - 864e5).toISOString(), sem = "criado<? AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id)";
+  await db.batch([db.prepare(`DELETE FROM arquivo_partes WHERE arquivo_id IN (SELECT id FROM arquivos WHERE ${sem})`).bind(corte), db.prepare(`DELETE FROM arquivos WHERE ${sem}`).bind(corte)]);
+  const r = await db.prepare('INSERT INTO arquivos(nome,mime,tamanho,dono,criado) VALUES(?,?,?,?,?)').bind(nome, mimeDe(nome), tam, u.id, agora()).run();
+  return c.json({ id: r.meta.last_row_id, parte: PARTE });
+});
+app.post('/upload/:id/fim', async c => {
+  const u = c.get('u'); if (!podeAnexar(u)) return c.json({ erro: 'Acesso negado.' }, 403);
+  const db = c.env.DB, id = parseInt(c.req.param('id'), 10);
+  const f = await db.prepare('SELECT * FROM arquivos WHERE id=? AND dono=? AND completo=0').bind(id, u.id).first();
+  if (!f) return c.json({ erro: 'Envio não encontrado.' }, 404);
+  const st = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(dados)),0) AS t FROM arquivo_partes WHERE arquivo_id=?').bind(id).first();
+  if (st.t !== Math.ceil(f.tamanho / 3) * 4 || st.n !== nPartes(f.tamanho)) return c.json({ erro: 'O envio ficou incompleto. Tente novamente.' }, 400);
+  await db.prepare('UPDATE arquivos SET completo=1 WHERE id=?').bind(id).run();
+  return c.json({ ok: true });
+});
+app.post('/upload/:id/:n', async c => {
+  const u = c.get('u'); if (!podeAnexar(u)) return c.json({ erro: 'Acesso negado.' }, 403);
+  const db = c.env.DB, id = parseInt(c.req.param('id'), 10), n = parseInt(c.req.param('n'), 10);
+  const f = await db.prepare('SELECT * FROM arquivos WHERE id=? AND dono=? AND completo=0').bind(id, u.id).first();
+  if (!f) return c.json({ erro: 'Envio não encontrado.' }, 404);
+  const dados = await c.req.text();
+  if (!(n >= 0 && n < nPartes(f.tamanho)) || !dados || dados.length > PARTE || !/^[A-Za-z0-9+/=]{4,}$/.test(dados.slice(0, 64))) return c.json({ erro: 'Parte inválida.' }, 400);
+  await db.prepare('INSERT OR REPLACE INTO arquivo_partes(arquivo_id,n,dados) VALUES(?,?,?)').bind(id, n, dados).run();
+  return c.json({ ok: true });
+});
+// Arquivo + processo ao qual pertence (para conferir sigilo)
+async function arquivoDoProcesso(c, id) {
+  const db = c.env.DB; await garanteArquivos(db);
+  return db.prepare("SELECT f.nome AS arq_nome, f.mime, f.tamanho, a.titulo AS anexo_titulo, p.* FROM arquivos f JOIN anexos a ON a.url='arquivo:'||f.id JOIN andamentos d ON d.id=a.andamento_id JOIN processos p ON p.id=d.processo_id WHERE f.id=? AND f.completo=1").bind(id).first();
+}
+const tamanhoTxt = n => n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+app.get('/arquivo/:id', async c => {
+  const u = c.get('u'), id = parseInt(c.req.param('id'), 10);
+  const r = await arquivoDoProcesso(c, id);
+  if (!r) return pagina(c, 'Arquivo não encontrado', 'Arquivo', html`<div class="cd">Arquivo não encontrado.</div>`, 404);
+  if (!podeVer(u, r)) return pagina(c, 'Acesso restrito', 'Arquivo', html`<div class="cd"><h2>Acesso restrito</h2><p>O conteúdo deste processo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a></div>`, 403);
+  const m = r.mime, tipo = m.startsWith('image/') ? 'img' : m === 'application/pdf' ? 'pdf' : m === 'text/plain' ? 'txt' : m.startsWith('audio/') ? 'aud' : m.startsWith('video/') ? 'vid' : 'out';
+  return pagina(c, r.anexo_titulo, `Processo ${r.classe} ${NUM(r.numero)}`, html`<div class="cd"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div><h2 style="margin:0">${r.anexo_titulo}</h2><small>${r.arq_nome} – ${tamanhoTxt(r.tamanho)} – Processo ${r.classe} ${NUM(r.numero)}</small></div><span class="sp"></span><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a><button type="button" class="btn" data-baixar>Baixar</button></div><div id="visor" data-id="${id}" data-partes="${nPartes(r.tamanho)}" data-tipo="${tipo}" data-mime="${m}" data-nome="${r.arq_nome}"><p>Carregando…</p></div></div>`);
+});
+app.get('/arquivo/:id/parte/:n', async c => {
+  const u = c.get('u'), id = parseInt(c.req.param('id'), 10), n = parseInt(c.req.param('n'), 10);
+  const r = await arquivoDoProcesso(c, id);
+  if (!r || !podeVer(u, r)) return c.text('Acesso negado.', 403);
+  const x = await c.env.DB.prepare('SELECT dados FROM arquivo_partes WHERE arquivo_id=? AND n=?').bind(id, n).first();
+  if (!x) return c.text('Não encontrado.', 404);
+  return new Response(x.dados, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' } });
 });
 
 // ---------- Painel do advogado / ministro ----------
 app.get('/meus', async c => {
   const u = c.get('u'), db = c.env.DB; if (!u) return c.redirect('/login');
+  if (u.pendente) return c.redirect('/cadastro');
   const ids = u.perfis.map(x => x.id), mid = u.ministro ? u.ministro.id : -1;
   const rows = (await db.prepare(`SELECT p.*,m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id WHERE p.relator_id=? ${ids.length ? 'OR p.perfil_id IN (' + ids.map(() => '?').join(',') + ')' : ''} ORDER BY p.numero DESC`).bind(mid, ...ids).all()).results;
-  return pagina(c, 'Meus processos', 'Painel', html`<div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap"><h1 style="margin:0;font-size:22px;color:#1f4d30">Meus processos</h1><span class="sp"></span>${ids.length ? html`<a class="btn" href="/protocolar">Nova ação</a>` : ''}</div><div class="cd"><h2>Processos em que atuo</h2>${rows.length ? tabelaProc(rows) : html`<p>Você ainda não tem processos.</p>`}</div>${!ids.length && !u.ministro && !u.admin ? html`<div class="cd"><p>Seu usuário não possui cadastro de advogado.</p></div>` : ''}`);
+  return pagina(c, 'Meus processos', 'Painel', html`<div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap"><h1 style="margin:0;font-size:22px;color:#1f4d30">Meus processos</h1><span class="sp"></span>${ids.length ? html`<a class="btn" href="/protocolar">Nova ação</a>` : ''}</div><div class="cd"><h2>Processos em que atuo</h2>${rows.length ? tabelaProc(rows) : html`<p>Você ainda não tem processos.</p>`}</div>${!ids.length && !u.ministro && !u.admin ? html`<div class="cd"><p>Seu usuário não possui cadastro de advogado.</p></div>` : ''}${!ids.length && u.admin ? html`<div class="cd"><p>Você não tem cadastro de advogado. Para protocolar ações, <a href="/cadastro">faça seu cadastro</a>.</p></div>` : ''}`);
 });
 
 // ---------- Protocolo ----------
 app.get('/protocolar', c => {
   const u = c.get('u'); if (!u) return c.redirect('/login');
+  if (u.pendente) return c.redirect('/cadastro');
   if (!u.perfis.length) return falha(c, 'Apenas advogados cadastrados podem protocolar ações.');
-  return pagina(c, 'Protocolo', 'Nova ação', html`<form method="post" action="/protocolar"><div class="cd"><h2>1. Dados do processo</h2><div class="gr"><label>Classe<select id="classe" name="classe" required><option value=""></option>${CLASSES.map(x => html`<option>${x}</option>`)}<option>Outro</option></select><input id="classe_outro" name="classe_outro" aria-label="Especifique a classe" hidden></label><label>Assunto<input name="assunto" required></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1">Sim</option></select></label></div></div><div class="cd"><h2>2. Partes</h2><div class="bx"><label>Autor / impetrante<input name="autor" required></label><label>Requerido<span class="fx"><input id="req"><button type="button" class="bs" id="addreq">Adicionar</button></span></label><div id="reqs" style="margin-bottom:12px"></div><label>Advogado(a)<select name="perfil_id">${u.perfis.map(x => html`<option value="${x.id}">${x.nome}${x.oab ? ' (OAB-RP ' + x.oab + ')' : ''}</option>`)}</select></label></div></div><div class="cd"><h2>3. Síntese dos fatos e pedido</h2>${rte('sintese', 'Síntese dos fatos')}${rte('pedido', 'Pedido')}</div><div class="cd"><h2>4. Documentos e provas</h2><div id="links"></div><p><button type="button" class="bs" data-addlink="#links">+ Link</button></p></div><div class="cd"><h2>5. Petição em texto (opcional)</h2>${rte('peticao', 'Petição')}<p class="nt">No processo, a petição aparece minimizada; o conteúdo abre ao clicar na movimentação.</p></div><p class="nt">Todo processo nasce sob segredo de justiça. O nível de sigilo é definido depois pela administração, relatoria ou presidência.</p><button class="btn">Protocolar</button></form>`);
+  return pagina(c, 'Protocolo', 'Nova ação', html`<form method="post" action="/protocolar" data-polos="${POLOS_JSON}"><div class="cd"><h2>1. Dados do processo</h2><div class="gr"><label>Classe${comboClasse()}</label><label>Assunto<input name="assunto" required></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1">Sim</option></select></label></div></div><div class="cd"><h2>2. Partes</h2><div class="bx"><div data-polo-a><label><span data-lab-a>Requerente</span><input name="autor"></label></div><div data-polo-p><label><span data-lab-p>Requerido</span><span class="fx"><input id="req"><button type="button" class="bs" id="addreq">Adicionar</button></span></label><div id="reqs" style="margin-bottom:12px"></div></div><label>Advogado(a)<select name="perfil_id">${u.perfis.map(x => html`<option value="${x.id}">${x.nome}${x.oab ? ' (OAB-RP ' + x.oab + ')' : ''}</option>`)}</select></label></div></div><div class="cd"><h2>3. Síntese dos fatos e pedido</h2>${rte('sintese', 'Síntese dos fatos')}${rte('pedido', 'Pedido')}</div><div class="cd"><h2>4. Documentos e provas</h2>${ANEXOS_UI}</div><div class="cd"><h2>5. Petição em texto (opcional)</h2>${rte('peticao', 'Petição')}<p class="nt">No processo, a petição aparece minimizada; o conteúdo abre ao clicar na movimentação.</p></div><p class="nt">Todo processo nasce sob segredo de justiça. O nível de sigilo é definido depois pela administração, relatoria ou presidência.</p><button class="btn">Protocolar</button></form>`);
 });
 app.post('/protocolar', async c => {
   const u = c.get('u'), db = c.env.DB; if (!u) return c.text('Acesso negado.', 403);
   const b = await c.req.parseBody({ all: true });
   const perfil = u.perfis.find(x => String(x.id) === String(b.perfil_id));
-  const classe = b.classe === 'Outro' ? txt(b.classe_outro, 40) : (CLASSES.includes(b.classe) ? b.classe : '');
-  const assunto = txt(b.assunto, 200), autor = up(b.autor, 200), reqs = arr(b.requerido).map(x => up(x, 200)).filter(Boolean);
+  const classe = classeDe(b);
+  const assunto = txt(b.assunto, 200), rot = rotulosDe(classe);
+  const autor = rot.a ? up(b.autor, 200) : '', reqs = rot.p ? arr(b.requerido).map(x => up(x, 200)).filter(Boolean) : [];
   if (!perfil) return falha(c, 'Advogado inválido.');
-  if (!classe || !assunto || !autor || !reqs.length || !txt(b.sintese, 10)) return falha(c, 'Preencha classe, assunto, autor, ao menos um requerido e a síntese dos fatos.');
+  if (!classe) return falha(c, 'Escolha a classe do processo.');
+  if (!assunto || !txt(b.sintese, 10).replace(/<[^>]*>/g, '').trim()) return falha(c, 'Preencha o assunto e a síntese dos fatos.');
+  if (rot.a && !autor) return falha(c, `Informe o polo ativo (${rot.a}).`);
+  if (rot.p && !reqs.length) return falha(c, `Informe ao menos um nome no polo passivo (${rot.p}).`);
+  const anx = await anexosDe(c, b);
   const mins = (await db.prepare("SELECT * FROM ministros WHERE status='ativo'").all()).results;
   const rel = mins.length ? sorteia(mins) : null;
   const sint = limpa(b.sintese), ped = limpa(b.pedido || ''), pet = limpa(b.peticao || '');
   const p = await db.prepare('INSERT INTO processos(numero,classe,assunto,sintese,pedido,liminar,sigilo,relator_id,perfil_id,autuado_em) VALUES((SELECT COALESCE(MAX(numero),0)+1 FROM processos),?,?,?,?,?,?,?,?,?) RETURNING id,numero').bind(classe, assunto, sint, ped, b.liminar === '1' ? 1 : 0, 'segredo', rel ? rel.id : null, perfil.id, agora()).first();
   const conteudo = `<p><b>Síntese dos fatos</b></p>${sint}${ped ? '<p><b>Pedido</b></p>' + ped : ''}${pet ? '<p><b>Petição</b></p>' + pet : ''}`;
-  const a1 = await db.prepare('INSERT INTO andamentos(processo_id,seq,quando,titulo,descricao,responsavel,conteudo) VALUES(?,1,?,?,?,?,?) RETURNING id').bind(p.id, agora(), 'JUNTADA DE PETIÇÃO INICIAL', null, perfil.nome, conteudo).first();
+  const a1 = await db.prepare('INSERT INTO andamentos(processo_id,seq,quando,titulo,descricao,responsavel,conteudo) VALUES(?,1,?,?,?,?,?) RETURNING id').bind(p.id, agora(), 'JUNTADA DE PETIÇÃO INICIAL', null, RESP(perfil.nome, 'Advogado'), conteudo).first();
   await db.batch([
-    db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'autor', autor),
+    ...(autor ? [db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'autor', autor)] : []),
     ...reqs.map(r => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'requerido', r)),
-    ...salvaAnexos(db, a1.id, linksDe(b)),
+    ...salvaAnexos(db, a1.id, anx),
     mov(db, p.id, 'TRIAGEM CONCLUÍDA', 'Dados obrigatórios validados. Processo autuado sob segredo de justiça.', 'SISTEMA PJe'),
     rel ? mov(db, p.id, 'DISTRIBUÍDO POR SORTEIO', 'Relator(a): ' + MIN(rel.nome) + '.', 'SISTEMA PJe') : mov(db, p.id, 'AGUARDANDO DISTRIBUIÇÃO', 'Não há ministros ativos para o sorteio.', 'SISTEMA PJe'),
     ...(rel ? [mov(db, p.id, 'CONCLUSOS AO(À) RELATOR(A)', null, 'SISTEMA PJe')] : []),
   ]);
-  return volta(c, '/processo/' + p.numero, `Processo ${classe} ${p.numero} protocolado.`);
+  return volta(c, '/processo/' + p.numero, `Processo ${classe} ${NUM(p.numero)} protocolado.`);
 });
 
 // ---------- Administração ----------
@@ -210,11 +347,12 @@ app.get('/admin', async c => {
   return pagina(c, 'Administração', 'Administração', html`<div class="cd"><h2>Ministros</h2><div class="sc"><table><tr><th>Nome</th><th>Tipo</th><th>Discord (ID)</th><th>Status</th><th>Ações</th></tr>${mins.map((m, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${MIN(m.nome)} ${m.presidente ? tag('PRESIDENTE', 'b') : ''}</td><td>${m.tipo === 'jogador' ? 'Jogador' : 'NPC'}</td><td>${m.discord_id || '–'}</td><td><form class="il" method="post" action="/admin/ministros/${m.id}/status"><select name="status" aria-label="Status">${STATUS.map(s => html`<option ${s === m.status ? 'selected' : ''}>${s}</option>`)}</select><button class="bs">Salvar</button></form></td><td><form class="il" method="post" action="/admin/ministros/${m.id}/presidente"><button class="bl">Tornar presidente</button></form><form class="il" method="post" action="/admin/ministros/${m.id}/remover"><button class="bl">Remover</button></form></td></tr>`)}</table></div><form class="il" method="post" action="/admin/ministros/novo" style="margin-top:12px"><input name="nome" placeholder="Nome" aria-label="Nome" required><input name="discord_id" placeholder="ID do Discord (jogador)" aria-label="ID do Discord"><select name="tipo" aria-label="Tipo"><option value="npc">NPC</option><option value="jogador">Jogador</option></select><button class="bs">Cadastrar ministro</button></form></div>
 <div class="cd"><h2>Perfis de advogado</h2><div class="sc"><table><tr><th>Nome</th><th>Discord (ID)</th><th>OAB</th><th>Ações</th></tr>${perfis.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.nome} ${x.npc ? tag('TEMPORÁRIO', 'k') : ''}</td><td>${x.discord_id}</td><td colspan="2"><form class="il" method="post" action="/admin/perfis/${x.id}/editar"><input name="nome" value="${x.nome}" aria-label="Nome"><input name="oab" value="${x.oab || ''}" placeholder="OAB" aria-label="OAB" style="max-width:110px"><button class="bs">Salvar</button></form><form class="il" method="post" action="/admin/perfis/${x.id}/remover"><button class="bl">Remover</button></form></td></tr>`)}</table></div><form class="il" method="post" action="/admin/perfis/novo" style="margin-top:12px"><input name="discord_id" placeholder="ID do Discord do jogador" aria-label="ID do Discord" required><input name="nome" placeholder="Nome do advogado" aria-label="Nome" required><input name="oab" placeholder="OAB" aria-label="OAB" style="max-width:110px"><button class="bs">Criar advogado temporário</button></form></div>
 <div class="cd"><h2>Processos recentes</h2>${procs.length ? tabelaProc(procs) : html`<p>Nenhum processo ainda.</p>`}</div>
-<div class="cd"><h2>Backup</h2><p>Baixa todos os dados (processos, partes, andamentos, anexos, perfis, ministros e log) num arquivo. Guarde-o em local seguro, principalmente antes de mudanças grandes.</p><a class="bs" href="/admin/backup">Exportar backup</a></div>
+<div class="cd"><h2>Backup</h2><p>Baixa todos os dados (processos, partes, andamentos, anexos, perfis, ministros e log) num arquivo. Guarde-o em local seguro, principalmente antes de mudanças grandes. Dos arquivos enviados o backup traz só a lista (nome e tamanho); o conteúdo fica no banco de dados da Cloudflare.</p><a class="bs" href="/admin/backup">Exportar backup</a></div>
 <div class="cd"><h2>Log de auditoria (interno)</h2><div class="sc"><table><tr><th>Data/hora</th><th>Administrador (ID)</th><th>Ação</th><th>Detalhes</th></tr>${logs.map((l, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${fmt(l.quando)}</td><td>${l.admin_id}</td><td>${l.acao}</td><td>${l.detalhes}</td></tr>`)}</table></div></div>`);
 });
 app.get('/admin/backup', async c => {
-  const db = c.env.DB, tabelas = ['perfis', 'ministros', 'processos', 'partes', 'andamentos', 'anexos', 'logs'];
+  const db = c.env.DB, tabelas = ['perfis', 'ministros', 'processos', 'partes', 'andamentos', 'anexos', 'arquivos', 'logs'];
+  await garanteArquivos(db);
   const res = await db.batch(tabelas.map(t => db.prepare('SELECT * FROM ' + t + ' ORDER BY id')));
   const dados = { sistema: 'PJe STF-RP', gerado_em: agora(), tabelas: Object.fromEntries(tabelas.map((t, i) => [t, res[i].results])) };
   await log(c, 'backup', 'Exportação de backup');
@@ -258,15 +396,15 @@ app.post('/processo/:n/retificar', async c => {
   const db = c.env.DB, n = parseInt(c.req.param('n'), 10), b = await c.req.parseBody();
   const p = await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first(); if (!p) return c.notFound();
   const linhas = s => String(s || '').split('\n').map(x => up(x, 200)).filter(Boolean);
-  const classe = txt(b.classe, 40) || p.classe, sit = SITUACOES.includes(b.situacao) ? b.situacao : p.situacao;
+  const classe = classeDe(b, p.classe), sit = SITUACOES.includes(b.situacao) ? b.situacao : p.situacao;
   await db.batch([
     db.prepare('UPDATE processos SET classe=?,assunto=?,sintese=?,pedido=?,liminar=?,etiquetas=?,situacao=? WHERE id=?').bind(classe, txt(b.assunto, 200) || p.assunto, limpa(b.sintese || ''), limpa(b.pedido || ''), b.liminar === '1' ? 1 : 0, txt(b.etiquetas, 200), sit, p.id),
     db.prepare('DELETE FROM partes WHERE processo_id=?').bind(p.id),
-    ...linhas(b.autores).map(x => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'autor', x)),
-    ...linhas(b.requeridos).map(x => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'requerido', x)),
+    ...(rotulosDe(classe).a ? linhas(b.autores) : []).map(x => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'autor', x)),
+    ...(rotulosDe(classe).p ? linhas(b.requeridos) : []).map(x => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'requerido', x)),
     mov(db, p.id, 'DADOS RETIFICADOS', 'Dados retificados por determinação da administração.', 'SISTEMA PJe'),
   ]);
-  await log(c, 'retificou', `${p.classe} ${p.numero}`); return volta(c, '/processo/' + n, 'Dados retificados.');
+  await log(c, 'retificou', `${p.classe} ${NUM(p.numero)}`); return volta(c, '/processo/' + n, 'Dados retificados.');
 });
 app.post('/processo/:n/redistribuir', async c => {
   const db = c.env.DB, n = parseInt(c.req.param('n'), 10), b = await c.req.parseBody();
@@ -274,7 +412,7 @@ app.post('/processo/:n/redistribuir', async c => {
   if (!p || !m) return falha(c, 'Processo ou ministro não encontrado.');
   const j = txt(b.justificativa, 300); if (!j) return falha(c, 'Informe a justificativa.');
   await db.batch([db.prepare('UPDATE processos SET relator_id=? WHERE id=?').bind(m.id, p.id), mov(db, p.id, 'REDISTRIBUÍDO', `Novo relator(a): ${MIN(m.nome)}. Justificativa: ${j}`, 'SISTEMA PJe')]);
-  await log(c, 'redistribuiu', `${p.classe} ${p.numero} → ${m.nome}: ${j}`); return volta(c, '/processo/' + n, 'Processo redistribuído.');
+  await log(c, 'redistribuiu', `${p.classe} ${NUM(p.numero)} → ${m.nome}: ${j}`); return volta(c, '/processo/' + n, 'Processo redistribuído.');
 });
 
 export default app;
