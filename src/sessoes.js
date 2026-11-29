@@ -21,14 +21,22 @@ export const gere = u => !!u && !!(u.admin || (u.ministro && u.ministro.presiden
 
 // ---------- Tabelas (criadas sozinhas na primeira vez, sem passo manual) ----------
 let tab;
+const SQL_LIB = "CREATE TABLE IF NOT EXISTS liberacoes(id INTEGER PRIMARY KEY AUTOINCREMENT, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, tipo TEXT NOT NULL DEFAULT 'julgamento', status TEXT NOT NULL DEFAULT 'liberado', por_id INTEGER, quando TEXT NOT NULL, obs TEXT, encerrada_em TEXT)";
 export const garanteSessoes = db => tab ||= db.batch([
   db.prepare('CREATE TABLE IF NOT EXISTS ministro_fotos(ministro_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, dados TEXT NOT NULL, atualizado TEXT NOT NULL)'),
   db.prepare("CREATE TABLE IF NOT EXISTS sessoes(id INTEGER PRIMARY KEY AUTOINCREMENT, numero INTEGER NOT NULL, ano INTEGER NOT NULL, orgao TEXT NOT NULL DEFAULT 'Plenário', inicio TEXT, fim TEXT, status TEXT NOT NULL DEFAULT 'agendada', aberta_em TEXT, encerrada_em TEXT, criado TEXT NOT NULL)"),
-  db.prepare("CREATE TABLE IF NOT EXISTS pauta(id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL REFERENCES sessoes(id) ON DELETE CASCADE, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, ordem INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'em_julgamento', proposta TEXT, relatorio TEXT, voto TEXT, por_id INTEGER, resultado TEXT, placar TEXT)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS pauta(id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL REFERENCES sessoes(id) ON DELETE CASCADE, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, ordem INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'em_julgamento', proposta TEXT, relatorio TEXT, voto TEXT, por_id INTEGER, resultado TEXT, placar TEXT, tipo TEXT NOT NULL DEFAULT 'julgamento')"),
   db.prepare('CREATE INDEX IF NOT EXISTS ix_pauta_s ON pauta(sessao_id, ordem)'),
   db.prepare('CREATE INDEX IF NOT EXISTS ix_pauta_p ON pauta(processo_id)'),
   db.prepare('CREATE TABLE IF NOT EXISTS votos(id INTEGER PRIMARY KEY AUTOINCREMENT, pauta_id INTEGER NOT NULL REFERENCES pauta(id) ON DELETE CASCADE, ministro_id INTEGER NOT NULL, tipo TEXT NOT NULL, acompanha_id INTEGER, texto TEXT, quando TEXT NOT NULL, UNIQUE(pauta_id, ministro_id))'),
-]).catch(e => { tab = null; throw e; });
+  db.prepare(SQL_LIB),
+  db.prepare('CREATE INDEX IF NOT EXISTS ix_lib_p ON liberacoes(processo_id, status)'),
+  db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS ux_lib_ativa ON liberacoes(processo_id) WHERE status='liberado'"),
+]).then(async () => {
+  // Bancos criados antes desta versão: a pauta ganha a coluna "tipo" (julgamento ou referendo)
+  const tem = async () => (await db.prepare('PRAGMA table_info(pauta)').all()).results.some(x => x.name === 'tipo');
+  if (!(await tem())) { try { await db.prepare("ALTER TABLE pauta ADD COLUMN tipo TEXT NOT NULL DEFAULT 'julgamento'").run(); } catch (e) { if (!(await tem())) throw e; } }
+}).catch(e => { tab = null; throw e; });
 
 // ---------- Fotos dos ministros (aparecem só no painel de votação) ----------
 export async function fotosMap(db) {
@@ -42,6 +50,15 @@ export const fotoImg = (m, fotos) => fotos.has(m.id)
 
 // ---------- Placar ----------
 // Aptos a votar: ministros ativos, o relator e quem já votou. Impedidos/suspeitos saem da conta da maioria.
+// Quórum (Regimento, art. 83, I e art. 21, § 4º): na declaração de constitucionalidade ou inconstitucionalidade
+// em controle abstrato e na ratificação de cautelar nessas ações, a maioria é a ABSOLUTA dos membros do Tribunal
+// (3 de 5), mesmo que haja ministros impedidos. Nos demais casos vale a maioria dos votos dos presentes.
+const ABSTRATO = ['ADI', 'ADC', 'ADO', 'ADPF'];
+const PENAL = ['AP', 'RCO', 'RvC', 'HC']; // empate favorece o réu/paciente (art. 85, I)
+export function quorumDe(it, membros) {
+  if (!ABSTRATO.includes(it.classe)) return null;
+  return { exigido: Math.floor(membros / 2) + 1, ref: it.tipo === 'referendo' ? 'art. 21, § 4º, e art. 83, I' : 'art. 83, I' };
+}
 export function placar(it, votos, ministros) {
   const rel = it.relator_id, voto = new Map(votos.map(v => [v.ministro_id, v]));
   let a = 0, d = 0, imp = 0, pend = 0;
@@ -51,12 +68,14 @@ export function placar(it, votos, ministros) {
     const v = voto.get(m.id);
     if (!v) pend++; else if (COM_RELATOR.includes(v.tipo)) a++; else if (DIVERGENCIA.includes(v.tipo)) d++; else imp++;
   }
-  const aptos = a + d + pend, maioria = Math.floor(aptos / 2) + 1;
-  return { a, d, imp, pend, aptos, maioria, formada: a >= maioria ? 'relator' : d >= maioria ? 'divergencia' : null };
+  const aptos = a + d + pend, q = quorumDe(it, ministros.length), simples = Math.floor(aptos / 2) + 1;
+  const maioria = q ? Math.max(simples, q.exigido) : simples;
+  const formada = a >= maioria ? 'relator' : d >= maioria ? 'divergencia' : null;
+  return { a, d, imp, pend, aptos, maioria, formada, quorum: q ? q.ref : null, semMaioria: !!q && !formada && pend === 0 };
 }
 const placarDe = (it, votos, ministros) => it.placar ? JSON.parse(it.placar) : placar(it, votos, ministros);
 const barra = p => { const t = Math.max(1, p.a + p.d + p.imp + p.pend); return html`<div class="pl" role="img" aria-label="Com o relator ${p.a}, divergência ${p.d}, impedidos ${p.imp}, aguardando ${p.pend}"><i class="a" style="width:${p.a / t * 100}%"></i><i class="d" style="width:${p.d / t * 100}%"></i><i class="x" style="width:${p.imp / t * 100}%"></i></div>`; };
-const RESULT = { relator: 'Relator(a) acompanhado(a)', divergencia: 'Prevaleceu a divergência', empate: 'Empate', adiado: 'Sem voto do(a) relator(a)' };
+const RESULT = { relator: 'Relator(a) acompanhado(a)', divergencia: 'Prevaleceu a divergência', empate: 'Empate', adiado: 'Sem voto do(a) relator(a)', sem_quorum: 'Maioria exigida não alcançada', aguardando: 'Maioria exigida ainda não formada' };
 const situacao = (it, mapa) => {
   const por = it.por_id && mapa.get(it.por_id) ? ' – ' + MIN(mapa.get(it.por_id).nome) : '';
   if (it.status === 'julgado') return tag('JULGADO', 'g');
@@ -80,12 +99,57 @@ export async function pautaDoProcesso(db, pid) {
   return (await db.prepare("SELECT i.id, i.status, s.id AS sid, s.numero, s.ano, s.status AS sstatus FROM pauta i JOIN sessoes s ON s.id=i.sessao_id WHERE i.processo_id=? ORDER BY s.ano DESC, s.numero DESC").bind(pid).all()).results;
 }
 
+// ---------- Liberação pelo relator ----------
+// Regimento, art. 19, VIII: cabe ao relator "pedir dia para julgamento". A presidência (art. 9º) dirige a pauta,
+// mas só pode incluir em pauta o que o relator já liberou. Na cautelar concedida ad referendum (art. 21), o relator
+// a submete ao Plenário, e a presidência a inclui com prioridade (art. 21, § 5º, e art. 73, I).
+const VISTA_PGR = ['ADI', 'ADC', 'ADO', 'ADPF', 'AP', 'Inq', 'ACO', 'CC', 'CAt', 'HC', 'MS', 'HD', 'MI', 'Ext', 'RvC', 'AR', 'RCO', 'RVM', 'IF', 'DPP', 'DAP', 'IPres', 'InsF', 'LCE', 'VFL', 'Rcl', 'PSV', 'RO', 'AO'];
+export const vistaTxt = cl => {
+  if (['ADI', 'ADC', 'ADPF'].includes(cl)) return 'Confirmo que as informações foram prestadas, que o Advogado-Geral da União e o Procurador-Geral da República foram ouvidos (ou a vista foi dispensada) e que o relatório foi lançado com cópia aos demais ministros (arts. 36, 37 e 110).';
+  if (cl === 'ADO') return 'Confirmo que as informações foram prestadas, que o Procurador-Geral da República foi ouvido (ou a vista foi dispensada) e que o relatório foi lançado com cópia aos demais ministros (arts. 36, 107 e 110).';
+  return VISTA_PGR.includes(cl) ? 'Confirmo que o Procurador-Geral da República já foi ouvido ou que a vista foi dispensada (arts. 34 e 36 do Regimento).' : null;
+};
+const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+const diasAte = s => s ? Math.round((Date.parse(s) - Date.parse(hoje())) / 864e5) : null;
+export const liberacaoAtiva = (db, pid) => db.prepare("SELECT l.*, m.nome AS por FROM liberacoes l LEFT JOIN ministros m ON m.id=l.por_id WHERE l.processo_id=? AND l.status='liberado'").bind(pid).first();
+// Quem pode liberar: o próprio relator (ativo), a administração e, para relator NPC, a presidência
+export const podeLiberar = (u, rel) => !!u && !!rel && !!(u.admin || (u.ministro && u.ministro.id === rel.id && u.ministro.status === 'ativo') || (gere(u) && rel.tipo === 'npc'));
+const temCautelar = async (db, p, rel) => !!(await db.prepare("SELECT 1 FROM andamentos WHERE processo_id=? AND (titulo LIKE '%LIMINAR%' OR titulo LIKE '%CAUTELAR%') AND responsavel LIKE '%'||?||'%' LIMIT 1").bind(p.id, rel.nome).first());
+const SQL_APTOS = "FROM liberacoes l JOIN processos p ON p.id=l.processo_id LEFT JOIN ministros m ON m.id=p.relator_id WHERE l.status='liberado' AND NOT EXISTS(SELECT 1 FROM pauta i JOIN sessoes x ON x.id=i.sessao_id WHERE i.processo_id=l.processo_id AND x.status!='encerrada' AND i.status!='retirado')";
+// Processos liberados pelos relatores que ainda não estão em pauta (referendos primeiro: art. 73, I)
+export const aptosParaPauta = async db => { await garanteSessoes(db); return (await db.prepare(`SELECT l.*, p.numero, p.classe, p.assunto, p.sigilo, p.perfil_id, p.relator_id, m.nome AS relator ${SQL_APTOS} ORDER BY (l.tipo='referendo') DESC, l.quando`).all()).results; };
+export const quantosAptos = async db => { await garanteSessoes(db); return (await db.prepare(`SELECT COUNT(*) AS n ${SQL_APTOS}`).first()).n; };
+const natTag = t => t === 'referendo' ? tag('REFERENDO DE MEDIDA CAUTELAR', 'b') : tag('LIBERADO PARA JULGAMENTO', 'g');
+
+// Painel "Julgamento no Plenário" da página do processo
+export async function painelPauta(db, u, p) {
+  await garanteSessoes(db);
+  if (!p.relator_id) return { lib: null, html: '' };
+  const rel = await db.prepare('SELECT * FROM ministros WHERE id=?').bind(p.relator_id).first();
+  const lib = await liberacaoAtiva(db, p.id), pode = podeLiberar(u, rel), andamento = p.situacao === 'Em andamento';
+  const pauta = lib ? await db.prepare("SELECT i.id, i.status, s.id AS sid, s.numero, s.ano, s.status AS sstatus FROM pauta i JOIN sessoes s ON s.id=i.sessao_id WHERE i.processo_id=? AND s.status!='encerrada' AND i.status!='retirado'").bind(p.id).first() : null;
+  let corpo;
+  if (lib) {
+    corpo = html`<p style="margin:0 0 8px">${natTag(lib.tipo)} <small class="fn">Liberado por ${MIN(rel && rel.nome)} em ${fmt(lib.quando)}.</small></p>${lib.obs ? html`<p style="margin:0 0 8px"><b>Observação do(a) relator(a):</b> ${lib.obs}</p>` : ''}<p style="margin:0">${pauta ? html`Em pauta: <a href="/sessoes/${pauta.sid}/item/${pauta.id}">Sessão Virtual ${pauta.numero}/${pauta.ano}</a>.` : 'Aguardando a inclusão em pauta pela presidência.'}</p>`;
+    if (pode && !(pauta && pauta.sstatus === 'aberta')) corpo = html`${corpo}<form method="post" action="/processo/${p.numero}/liberacao/retirar" style="margin-top:12px" data-confirma="Retirar a liberação? ${pauta ? 'O processo também sai da pauta da sessão agendada.' : 'A presidência não poderá mais incluí-lo em pauta.'}"><button class="bs">Retirar a liberação</button></form>`;
+  } else {
+    corpo = html`<p style="margin:0">${tag('AGUARDANDO LIBERAÇÃO DO(A) RELATOR(A)', 'k')}</p><p class="nt" style="margin:8px 0 0">A presidência dirige a pauta, mas só pode incluir em pauta o processo que o(a) relator(a) liberou para julgamento (Regimento, art. 19, VIII).</p>`;
+    if (pode && andamento) {
+      const cautelar = await temCautelar(db, p, rel), chk = vistaTxt(p.classe);
+      corpo = html`${corpo}<form method="post" action="/processo/${p.numero}/liberar" style="margin-top:14px"><label>O que o(a) relator(a) pede<select name="tipo"><option value="julgamento">Liberar o feito para julgamento do Plenário (pedir dia – art. 19, VIII)</option><option value="referendo" ${cautelar ? '' : raw('disabled')}>Submeter a medida cautelar a referendo do Plenário (art. 21)${cautelar ? '' : ' – lance antes a decisão liminar'}</option></select></label>${chk ? html`<label class="op" style="margin-bottom:12px"><input type="checkbox" name="confirmo" value="1">${chk}</label>` : ''}<label>Observação para a presidência (opcional)<input name="obs" maxlength="300" placeholder="Ex.: peço inclusão na próxima sessão"></label><button class="btn">Liberar para a pauta</button></form><p class="nt" style="margin:12px 0 0">O referendo da cautelar concedida pelo(a) relator(a) é incluído em pauta com prioridade (art. 21, §§ 1º e 5º, e art. 73, I). ${chk ? 'A confirmação acima é exigida só para o julgamento de mérito; no referendo a urgência dispensa a vista (art. 36, parágrafo único).' : ''}</p>`;
+    } else if (pode && !andamento) corpo = html`${corpo}<p class="nt" style="margin:8px 0 0">O processo não está “Em andamento”; a liberação só é possível para processos em andamento.</p>`;
+  }
+  return { lib, html: html`<div class="cd"><h2>${ico('sessao')} Julgamento no Plenário</h2>${corpo}</div>` };
+}
+
 export function registraSessoes(app, d) {
   const { falha, volta, txt, mov, log, podeVer, agora } = d;
   const aud = (c, acao, det, forca) => { const u = c.get('u'); return (u.admin || u.teste || forca) ? log(c, (u.teste ? 'teste: ' : '') + acao, (u.teste ? u.teste.nome + ' — ' : '') + det) : null; };
   const ator = u => u.admin ? 'SISTEMA PJe' : u.ministro ? RESP(MIN(u.ministro.nome), u.ministro.presidente ? 'Presidente do STF' : 'Ministro') : 'SISTEMA PJe';
   const ministrosTodos = async db => (await db.prepare('SELECT * FROM ministros ORDER BY id').all()).results;
   const verItem = (u, p) => podeVer(u, p) || !!(u && (u.ministro || u.admin));
+  // Tabela dos processos liberados pelos relatores. Com sid, cada linha tem o botão de incluir em pauta.
+  const tabelaAptos = (rows, u, sid, s) => rows.length ? html`<div class="sc"><table><tr><th>Processo</th><th>Relator(a)</th><th>Natureza</th><th>Liberado em</th><th>Observação do(a) relator(a)</th>${sid ? raw('<th></th>') : ''}</tr>${rows.map((r, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td><a href="/processo/${r.numero}"><b>${r.classe} ${NUM(r.numero)}</b></a><br><small class="fn">${podeVer(u, r) ? r.assunto : 'Conteúdo restrito'}</small></td><td>${MIN(r.relator)}</td><td>${natTag(r.tipo)}</td><td>${fmt(r.quando)}</td><td>${r.obs || html`<span class="vazio">–</span>`}</td>${sid ? html`<td><form class="il" method="post" action="/sessoes/${sid}/pautar"><input type="hidden" name="numero" value="${r.numero}"><button class="bs">Incluir em pauta</button></form></td>` : ''}</tr>`)}</table></div>` : html`<p class="vazio">Nenhum processo liberado pelos relatores aguardando pauta.</p>`;
 
   // ----- foto -----
   app.get('/foto/:id', async c => {
@@ -117,13 +181,59 @@ export function registraSessoes(app, d) {
     return volta(c, '/admin/ministros', 'Foto removida.');
   });
 
+  // ----- liberação pelo relator -----
+  const atorRel = rel => RESP(MIN(rel.nome), rel.presidente ? 'Presidente do STF' : 'Ministro');
+  const carregaProc = async (c, n) => {
+    const db = c.env.DB; await garanteSessoes(db);
+    const p = await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first();
+    return { p, rel: p && p.relator_id ? await db.prepare('SELECT * FROM ministros WHERE id=?').bind(p.relator_id).first() : null };
+  };
+  app.post('/processo/:n/liberar', async c => {
+    const u = c.get('u'), db = c.env.DB; if (!u) return c.text('Acesso negado.', 403);
+    const n = parseInt(c.req.param('n'), 10), { p, rel } = await carregaProc(c, n);
+    if (!p) return falha(c, 'Processo não encontrado.');
+    if (!podeLiberar(u, rel)) return c.text('Acesso negado.', 403);
+    if (p.situacao !== 'Em andamento') return falha(c, 'Só é possível liberar para julgamento um processo em andamento.');
+    if (await liberacaoAtiva(db, p.id)) return falha(c, 'Este processo já está liberado para julgamento.');
+    const b = await c.req.parseBody(), tipo = b.tipo === 'referendo' ? 'referendo' : 'julgamento', obs = txt(b.obs, 300), ref = tipo === 'referendo';
+    if (ref && !(await temCautelar(db, p, rel))) return falha(c, 'Para submeter uma cautelar a referendo, lance antes a decisão liminar do(a) relator(a) nas movimentações do processo.');
+    if (!ref && vistaTxt(p.classe) && !b.confirmo) return falha(c, 'Para liberar o processo para julgamento, confirme que as vistas e manifestações exigidas pelo Regimento foram cumpridas ou dispensadas.');
+    try {
+      await db.batch([
+        db.prepare('INSERT INTO liberacoes(processo_id,tipo,por_id,quando,obs) VALUES(?,?,?,?,?)').bind(p.id, tipo, rel.id, agora(), obs || null),
+        mov(db, p.id, ref ? 'MEDIDA CAUTELAR SUBMETIDA A REFERENDO DO PLENÁRIO' : 'LIBERADO PARA JULGAMENTO PELO PLENÁRIO',
+          (ref ? 'O(A) relator(a) submeteu a medida cautelar ao referendo do Plenário (art. 21, § 1º). A presidência a incluirá em pauta com prioridade (art. 21, § 5º, e art. 73, I).' : 'O(A) relator(a) pediu dia para julgamento (art. 19, VIII). O processo está apto a ser incluído em pauta pela presidência.')
+          + (obs ? ' Observação: ' + obs : '') + (u.ministro && u.ministro.id === rel.id ? '' : ' Lançado em nome do(a) relator(a).'), atorRel(rel)),
+      ]);
+    } catch { return falha(c, 'Este processo já está liberado para julgamento.'); }
+    await aud(c, ref ? 'submeteu a referendo' : 'liberou para julgamento', `${p.classe} ${NUM(p.numero)} (relator(a) ${MIN(rel.nome)})`, !(u.ministro && u.ministro.id === rel.id));
+    return volta(c, '/processo/' + n, ref ? 'Cautelar submetida a referendo. A presidência já pode incluí-la em pauta.' : 'Processo liberado para julgamento. A presidência já pode incluí-lo em pauta.');
+  });
+  app.post('/processo/:n/liberacao/retirar', async c => {
+    const u = c.get('u'), db = c.env.DB; if (!u) return c.text('Acesso negado.', 403);
+    const n = parseInt(c.req.param('n'), 10), { p, rel } = await carregaProc(c, n);
+    if (!p) return falha(c, 'Processo não encontrado.');
+    if (!podeLiberar(u, rel)) return c.text('Acesso negado.', 403);
+    const lib = await liberacaoAtiva(db, p.id); if (!lib) return falha(c, 'Este processo não está liberado.');
+    const it = await db.prepare("SELECT i.id, i.sessao_id, s.status AS sstatus, s.numero, s.ano FROM pauta i JOIN sessoes s ON s.id=i.sessao_id WHERE i.processo_id=? AND s.status!='encerrada' AND i.status!='retirado'").bind(p.id).first();
+    if (it && it.sstatus === 'aberta') return falha(c, 'A sessão já está aberta para votação. Peça à presidência que retire o processo de pauta.');
+    await db.batch([
+      ...(it ? [db.prepare('DELETE FROM pauta WHERE id=?').bind(it.id), mov(db, p.id, 'RETIRADO DE PAUTA DE SESSÃO VIRTUAL', `Sessão Virtual ${it.numero}/${it.ano}: liberação retirada pelo(a) relator(a).`, atorRel(rel))] : []),
+      db.prepare("UPDATE liberacoes SET status='retirado', encerrada_em=? WHERE id=?").bind(agora(), lib.id),
+      mov(db, p.id, 'LIBERAÇÃO PARA JULGAMENTO RETIRADA', 'O(A) relator(a) retirou a liberação do processo para pauta.' + (u.ministro && u.ministro.id === rel.id ? '' : ' Lançado em nome do(a) relator(a).'), atorRel(rel)),
+    ]);
+    await aud(c, 'retirou a liberação', `${p.classe} ${NUM(p.numero)}`, !(u.ministro && u.ministro.id === rel.id));
+    return volta(c, '/processo/' + n, 'Liberação retirada.');
+  });
+
   // ----- lista de sessões -----
   app.get('/sessoes', async c => {
     const u = c.get('u'), db = c.env.DB; await garanteSessoes(db);
     const ss = (await db.prepare('SELECT s.*, (SELECT COUNT(*) FROM pauta WHERE sessao_id=s.id) AS itens FROM sessoes s ORDER BY s.ano DESC, s.numero DESC').all()).results;
     const nova = gere(u) ? html`<div class="cd"><h2>Nova sessão virtual</h2><form method="post" action="/sessoes/nova"><div class="gr"><label>Órgão julgador<select name="orgao">${ORGAOS.map(x => html`<option>${x}</option>`)}</select></label><label>Início<input type="date" name="inicio"></label><label>Previsão de término<input type="date" name="fim"></label></div><button class="btn">Criar sessão</button></form><p class="nt" style="margin:12px 0 0">Depois de criar, inclua os processos em pauta. A votação só começa quando a sessão for aberta.</p></div>` : '';
     const tabela = ss.length ? html`<div class="sc"><table><tr><th>Sessão</th><th>Órgão julgador</th><th>Início</th><th>Previsão de término</th><th>Processos</th><th>Situação</th></tr>${ss.map((s, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td><a href="/sessoes/${s.id}"><b>${nomeSessao(s)}</b></a></td><td>${s.orgao}</td><td>${dia(s.inicio)}</td><td>${dia(s.fim)}</td><td>${s.itens}</td><td>${tag(...STSESSAO[s.status])}</td></tr>`)}</table></div>` : html`<p class="vazio">Nenhuma sessão virtual ainda.</p>`;
-    return pagina(c, 'Sessões virtuais', 'Sessões virtuais', html`${nova}<div class="cd"><h2>${ico('sessao')} Sessões</h2>${tabela}</div>`, 200, { sub: 'Painel eletrônico de votação das sessões virtuais.' });
+    const aptos = gere(u) ? html`<div class="cd"><h2>Liberados pelos relatores, aguardando pauta</h2>${tabelaAptos(await aptosParaPauta(db), u)}<p class="nt" style="margin:12px 0 0">Para incluir em pauta, abra uma sessão agendada. A presidência só pauta o que o(a) relator(a) liberou (Regimento, art. 19, VIII); os referendos de cautelar vêm primeiro (art. 73, I).</p></div>` : '';
+    return pagina(c, 'Sessões virtuais', 'Sessões virtuais', html`${nova}${aptos}<div class="cd"><h2>${ico('sessao')} Sessões</h2>${tabela}</div>`, 200, { sub: 'Painel eletrônico de votação das sessões virtuais.' });
   });
   app.post('/sessoes/nova', async c => {
     const u = c.get('u'), db = c.env.DB; if (!gere(u)) return c.text('Acesso negado.', 403);
@@ -143,17 +253,18 @@ export function registraSessoes(app, d) {
     const u = c.get('u'), db = c.env.DB; await garanteSessoes(db);
     const s = await sessao(db, parseInt(c.req.param('id'), 10));
     if (!s) return pagina(c, 'Sessão não encontrada', 'Sessões virtuais', html`<div class="cd">Sessão não encontrada.</div>`, 404);
-    const itens = (await db.prepare('SELECT i.*, p.numero, p.classe, p.assunto, p.sigilo, p.relator_id, p.perfil_id FROM pauta i JOIN processos p ON p.id=i.processo_id WHERE i.sessao_id=? ORDER BY i.ordem').bind(s.id).all()).results;
+    const itens = (await db.prepare('SELECT i.*, p.numero, p.classe, p.assunto, p.sigilo, p.relator_id, p.perfil_id FROM pauta i JOIN processos p ON p.id=i.processo_id WHERE i.sessao_id=? ORDER BY (i.tipo=\'referendo\') DESC, i.ordem').bind(s.id).all()).results;
     const votos = (await db.prepare('SELECT v.* FROM votos v JOIN pauta i ON i.id=v.pauta_id WHERE i.sessao_id=?').bind(s.id).all()).results;
     const ms = await ministrosTodos(db), mapa = new Map(ms.map(m => [m.id, m]));
     const g = gere(u), aberta = s.status === 'aberta', enc = s.status === 'encerrada';
+    const aptos = g && !enc ? await aptosParaPauta(db) : [];
     const linhas = itens.map((it, i) => {
       const ver = verItem(u, it), p = placarDe(it, votos.filter(v => v.pauta_id === it.id && mapa.has(v.ministro_id)), ms);
-      return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${it.ordem}</td><td><a href="/sessoes/${s.id}/item/${it.id}"><b>${it.classe} ${NUM(it.numero)}</b></a><br><small class="fn">${it.sigilo === 'publico' || ver ? it.assunto : 'Conteúdo restrito'}</small></td><td>${MIN((mapa.get(it.relator_id) || {}).nome)}</td><td>${ver ? (it.proposta || html`<span class="vazio">Aguardando o voto do(a) relator(a)</span>`) : html`<span class="vazio">Conteúdo restrito</span>`}</td><td>${ver ? html`<b>${p.a} × ${p.d}</b>${p.imp ? html` <small class="fn">(${p.imp} impedido(s))</small>` : ''}${barra(p)}${it.status === 'em_julgamento' && p.formada ? html`<small class="fn">Maioria formada</small>` : ''}` : '–'}</td><td>${situacao(it, mapa)}${it.resultado ? html`<br><small class="fn">${RESULT[it.resultado] || ''}</small>` : ''}</td></tr>`;
+      return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${i + 1}</td><td><a href="/sessoes/${s.id}/item/${it.id}"><b>${it.classe} ${NUM(it.numero)}</b></a> ${it.tipo === 'referendo' ? tag('REFERENDO', 'b') : ''}<br><small class="fn">${it.sigilo === 'publico' || ver ? it.assunto : 'Conteúdo restrito'}</small></td><td>${MIN((mapa.get(it.relator_id) || {}).nome)}</td><td>${ver ? (it.proposta || html`<span class="vazio">Aguardando o voto do(a) relator(a)</span>`) : html`<span class="vazio">Conteúdo restrito</span>`}</td><td>${ver ? html`<b>${p.a} × ${p.d}</b>${p.imp ? html` <small class="fn">(${p.imp} impedido(s))</small>` : ''}${barra(p)}${it.status === 'em_julgamento' && p.formada ? html`<small class="fn">Maioria formada</small>` : ''}` : '–'}</td><td>${situacao(it, mapa)}${it.resultado ? html`<br><small class="fn">${RESULT[it.resultado] || ''}</small>` : ''}</td></tr>`;
     });
     const tabela = itens.length ? html`<div class="sc"><table><tr><th>Ordem</th><th>Processo</th><th>Relator(a)</th><th>Proposta do(a) relator(a)</th><th>Placar</th><th>Situação</th></tr>${linhas}</table></div>` : html`<p class="vazio">Nenhum processo em pauta.</p>`;
     const gestao = g && !enc ? html`<div class="cd"><h2>Presidência</h2><div class="acoes">${!aberta ? html`<form method="post" action="/sessoes/${s.id}/abrir"><button class="btn">Abrir sessão para votação</button></form>` : html`<form method="post" action="/sessoes/${s.id}/encerrar" data-confirma="Encerrar a sessão? O resultado de cada item será proclamado e registrado nas movimentações dos processos."><button class="btn">Encerrar sessão e proclamar resultados</button></form>`}${s.status === 'agendada' ? html`<form method="post" action="/sessoes/${s.id}/excluir" data-confirma="Excluir esta sessão agendada e tirar os processos da pauta?"><button class="bs">Excluir sessão</button></form>` : ''}</div>
-<h2 style="margin-top:20px">Incluir processo em pauta</h2><form class="il" method="post" action="/sessoes/${s.id}/pautar"><input name="numero" inputmode="numeric" placeholder="Nº do processo (ex.: 01)" aria-label="Número do processo" required style="min-width:240px"><button class="btn">Incluir em pauta</button></form>
+<h2 style="margin-top:20px">Incluir processo em pauta</h2><p class="nt">Só podem ser pautados os processos que o(a) relator(a) liberou para julgamento (art. 19, VIII). Os referendos de cautelar têm prioridade (art. 21, § 5º, e art. 73, I). A pauta deve ser publicada com cinco dias de antecedência; o que for incluído depois fica registrado como “em mesa” (art. 72).</p>${tabelaAptos(aptos, u, s.id, s)}<details class="mm" style="margin-top:12px"><summary>Incluir pelo número do processo</summary><form class="il" method="post" action="/sessoes/${s.id}/pautar" style="margin-top:12px"><input name="numero" inputmode="numeric" placeholder="Nº do processo (ex.: 01)" aria-label="Número do processo" required style="min-width:240px"><button class="bs">Incluir em pauta</button></form></details>
 <details class="mm" style="margin-top:16px"><summary>Alterar órgão e datas</summary><form method="post" action="/sessoes/${s.id}/editar" style="margin-top:12px"><div class="gr"><label>Órgão julgador<select name="orgao">${ORGAOS.map(x => html`<option ${x === s.orgao ? 'selected' : ''}>${x}</option>`)}</select></label><label>Início<input type="date" name="inicio" value="${s.inicio || ''}"></label><label>Previsão de término<input type="date" name="fim" value="${s.fim || ''}"></label></div><button class="bs">Salvar</button></form></details></div>` : '';
     return pagina(c, nomeSessao(s), nomeSessao(s), html`<div class="sv-h"><div><dl class="kv"><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd><dt>Data início:</dt><dd>${dia(s.inicio)}</dd><dt>Data prevista fim:</dt><dd>${dia(s.fim)}</dd>${enc ? html`<dt>Encerrada em:</dt><dd>${fmt(s.encerrada_em)}</dd>` : ''}<dt>Situação:</dt><dd>${tag(...STSESSAO[s.status])}</dd></dl></div></div>${gestao}<div class="cd"><h2>${ico('sessao')} Pauta</h2>${tabela}</div>`, 200, { crumb: html`<a href="/sessoes">Sessões virtuais</a> › ${nomeSessao(s)}`, h1: nomeSessao(s) });
   });
@@ -173,14 +284,18 @@ export function registraSessoes(app, d) {
     const p = Number.isFinite(n) ? await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first() : null;
     if (!p) return falha(c, 'Processo não encontrado. Digite apenas o número (ex.: 01).');
     if (!p.relator_id) return falha(c, 'O processo ainda não tem relator(a) distribuído(a).');
+    if (p.situacao !== 'Em andamento') return falha(c, 'Só é possível pautar processo em andamento.');
+    const lib = await liberacaoAtiva(db, p.id);
+    if (!lib) return falha(c, `${p.classe} ${NUM(p.numero)} ainda não foi liberado pelo(a) relator(a) para julgamento. Cabe ao(à) relator(a) pedir dia para julgamento (Regimento, art. 19, VIII); só depois a presidência pode incluí-lo em pauta.`);
     if (await db.prepare('SELECT 1 FROM pauta WHERE sessao_id=? AND processo_id=?').bind(s.id, p.id).first()) return falha(c, 'Este processo já está nesta sessão.');
     if (await db.prepare("SELECT 1 FROM pauta i JOIN sessoes x ON x.id=i.sessao_id WHERE i.processo_id=? AND x.status!='encerrada' AND i.status!='retirado'").bind(p.id).first()) return falha(c, 'Este processo já está em pauta em outra sessão que ainda não foi encerrada.');
+    const ref = lib.tipo === 'referendo', dias = diasAte(s.inicio), mesa = !ref && dias !== null && dias < 5;
     await db.batch([
-      db.prepare('INSERT INTO pauta(sessao_id,processo_id,ordem) VALUES(?,?,(SELECT COALESCE(MAX(ordem),0)+1 FROM pauta WHERE sessao_id=?))').bind(s.id, p.id, s.id),
-      mov(db, p.id, 'INCLUÍDO EM PAUTA DE SESSÃO VIRTUAL', `${nomeSessao(s)} – ${s.orgao}. Início: ${dia(s.inicio)}. Previsão de término: ${dia(s.fim)}.`, ator(u)),
+      db.prepare('INSERT INTO pauta(sessao_id,processo_id,ordem,tipo) VALUES(?,?,(SELECT COALESCE(MAX(ordem),0)+1 FROM pauta WHERE sessao_id=?),?)').bind(s.id, p.id, s.id, lib.tipo),
+      mov(db, p.id, ref ? 'INCLUÍDO EM PAUTA DE SESSÃO VIRTUAL PARA REFERENDO' : 'INCLUÍDO EM PAUTA DE SESSÃO VIRTUAL', `${nomeSessao(s)} – ${s.orgao}. Início: ${dia(s.inicio)}. Previsão de término: ${dia(s.fim)}.${ref ? ' Referendo de medida cautelar, com prioridade na pauta (art. 21, § 5º, e art. 73, I).' : ''}${mesa ? ' Incluído em mesa: a pauta tem menos de cinco dias de antecedência (art. 72).' : ''}`, ator(u)),
     ]);
-    await aud(c, 'incluiu em pauta', `${p.classe} ${NUM(p.numero)} → ${nomeSessao(s)}`);
-    return volta(c, '/sessoes/' + s.id, `${p.classe} ${NUM(p.numero)} incluído em pauta.`);
+    await aud(c, 'incluiu em pauta', `${p.classe} ${NUM(p.numero)} → ${nomeSessao(s)}${ref ? ' (referendo)' : ''}${mesa ? ' (em mesa)' : ''}`);
+    return volta(c, '/sessoes/' + s.id, `${p.classe} ${NUM(p.numero)} incluído em pauta${ref ? ' para referendo, com prioridade' : mesa ? ' em mesa (menos de cinco dias de antecedência)' : ''}.`);
   });
   app.post('/sessoes/:id/abrir', async c => {
     const u = c.get('u'), db = c.env.DB; if (!gere(u)) return c.text('Acesso negado.', 403);
@@ -206,22 +321,32 @@ export function registraSessoes(app, d) {
   app.post('/sessoes/:id/encerrar', async c => {
     const u = c.get('u'), db = c.env.DB; if (!gere(u)) return c.text('Acesso negado.', 403);
     await garanteSessoes(db); const s = await sessao(db, parseInt(c.req.param('id'), 10)); if (!s || s.status !== 'aberta') return falha(c, 'Só é possível encerrar uma sessão aberta.');
-    const itens = (await db.prepare("SELECT i.*, p.numero, p.classe, p.relator_id FROM pauta i JOIN processos p ON p.id=i.processo_id WHERE i.sessao_id=? AND i.status='em_julgamento' ORDER BY i.ordem").bind(s.id).all()).results;
+    const itens = (await db.prepare("SELECT i.*, p.numero, p.classe, p.relator_id FROM pauta i JOIN processos p ON p.id=i.processo_id WHERE i.sessao_id=? AND i.status='em_julgamento' ORDER BY (i.tipo='referendo') DESC, i.ordem").bind(s.id).all()).results;
     const votos = (await db.prepare('SELECT v.* FROM votos v JOIN pauta i ON i.id=v.pauta_id WHERE i.sessao_id=? ORDER BY v.id').bind(s.id).all()).results;
     const ms = await ministrosTodos(db), mapa = new Map(ms.map(m => [m.id, m]));
     const ops = [];
+    const consome = pid => db.prepare("UPDATE liberacoes SET status='julgado', encerrada_em=? WHERE processo_id=? AND status='liberado'").bind(agora(), pid);
     for (const it of itens) {
       const vs = votos.filter(v => v.pauta_id === it.id && mapa.has(v.ministro_id));
       if (!it.proposta) {
-        ops.push(db.prepare("UPDATE pauta SET status='adiado', resultado='adiado' WHERE id=?").bind(it.id), mov(db, it.processo_id, 'JULGAMENTO EM SESSÃO VIRTUAL NÃO CONCLUÍDO', `${nomeSessao(s)}: o(a) relator(a) não apresentou proposta de voto; o processo saiu do julgamento.`, 'SISTEMA PJe'));
+        ops.push(db.prepare("UPDATE pauta SET status='adiado', resultado='adiado' WHERE id=?").bind(it.id), mov(db, it.processo_id, 'JULGAMENTO EM SESSÃO VIRTUAL NÃO CONCLUÍDO', `${nomeSessao(s)}: o(a) relator(a) não apresentou proposta de voto; o processo saiu do julgamento e continua liberado para nova pauta.`, 'SISTEMA PJe'));
         continue;
       }
-      const p = placar(it, vs, ms), res = p.a > p.d ? 'relator' : p.d > p.a ? 'divergencia' : 'empate';
-      const abre = vs.find(v => v.tipo === 'diverjo'), rel = mapa.get(it.relator_id);
-      const texto = res === 'relator' ? `${it.proposta} Relator(a) ${MIN(rel && rel.nome)} acompanhado(a) ${p.d === 0 ? 'por unanimidade' : 'por maioria'} (${p.a} × ${p.d}).`
-        : res === 'divergencia' ? `Vencido(a) o(a) relator(a) ${MIN(rel && rel.nome)}. Prevaleceu a divergência inaugurada por ${MIN(abre && mapa.get(abre.ministro_id).nome)} (${p.d} × ${p.a}).`
-          : `Empate na votação (${p.a} × ${p.d}).`;
-      ops.push(db.prepare("UPDATE pauta SET status='julgado', resultado=?, placar=? WHERE id=?").bind(res, JSON.stringify(p), it.id), mov(db, it.processo_id, 'JULGAMENTO EM SESSÃO VIRTUAL CONCLUÍDO', `${nomeSessao(s)} – ${s.orgao}. ${txt(texto, 400)}`, 'SISTEMA PJe'));
+      const p = placar(it, vs, ms), ref = it.tipo === 'referendo', q = quorumDe(it, ms.length), penal = PENAL.includes(it.classe);
+      const abre = vs.find(v => v.tipo === 'diverjo'), rel = mapa.get(it.relator_id), nome = MIN(rel && rel.nome);
+      const unan = p.d === 0 ? 'por unanimidade' : 'por maioria';
+      let res, status = 'julgado', titulo = ref ? 'REFERENDO DE MEDIDA CAUTELAR CONCLUÍDO EM SESSÃO VIRTUAL' : 'JULGAMENTO EM SESSÃO VIRTUAL CONCLUÍDO', texto;
+      if (q) res = p.formada || (p.pend > 0 ? 'aguardando' : 'sem_quorum');
+      else res = p.a > p.d ? 'relator' : p.d > p.a ? 'divergencia' : 'empate';
+      if (res === 'relator') texto = ref ? `Medida cautelar referendada ${unan} (${p.a} × ${p.d}). ${it.proposta}` : `${it.proposta} Relator(a) ${nome} acompanhado(a) ${unan} (${p.a} × ${p.d}).`;
+      else if (res === 'divergencia') texto = ref ? `Medida cautelar não referendada: vencido(a) o(a) relator(a) ${nome}; prevaleceu a divergência inaugurada por ${MIN(abre && mapa.get(abre.ministro_id).nome)} (${p.d} × ${p.a}). Cessa a eficácia da medida a partir desta decisão, preservados os atos praticados (art. 21, § 6º).`
+        : `Vencido(a) o(a) relator(a) ${nome}. Prevaleceu a divergência inaugurada por ${MIN(abre && mapa.get(abre.ministro_id).nome)} (${p.d} × ${p.a}).`;
+      else if (res === 'sem_quorum') { titulo = ref ? 'MEDIDA CAUTELAR NÃO REFERENDADA EM SESSÃO VIRTUAL' : 'JULGAMENTO EM SESSÃO VIRTUAL CONCLUÍDO SEM MAIORIA ABSOLUTA'; texto = ref ? `Todos os ministros desimpedidos votaram e não se formou a maioria absoluta de ${p.maioria} votos exigida para ratificar a cautelar (${p.a} × ${p.d}; art. 21, § 4º, e art. 83, I). Não ratificada, cessa a eficácia da medida a partir desta decisão (art. 21, § 6º).` : `Todos os ministros desimpedidos votaram e não se formou a maioria absoluta de ${p.maioria} votos exigida (${p.a} × ${p.d}). Proclama-se a não declaração, sem eficácia vinculante, e a norma permanece em vigor (art. 83, I e § 2º).`; }
+      else if (res === 'aguardando') { status = 'adiado'; titulo = 'JULGAMENTO EM SESSÃO VIRTUAL ADIADO'; texto = `${nomeSessao(s)} – ${s.orgao}: a maioria absoluta de ${p.maioria} votos exigida (${p.quorum}) não foi alcançada (${p.a} × ${p.d}) e ainda há ministros sem voto. O julgamento aguarda a composição plena e o processo continua liberado para nova pauta (art. 83, § 2º, e art. 85, parágrafo único).`; }
+      else if (penal) texto = `Empate na votação (${p.a} × ${p.d}). Proclama-se a decisão mais favorável ao réu ou ao paciente (art. 85, I).`;
+      else { status = 'adiado'; titulo = 'JULGAMENTO EM SESSÃO VIRTUAL ADIADO POR EMPATE'; texto = `Empate na votação (${p.a} × ${p.d}). O julgamento fica adiado para a sessão ordinária seguinte, convocados os ministros ausentes (art. 85, II); o processo continua liberado para nova pauta.`; }
+      ops.push(db.prepare('UPDATE pauta SET status=?, resultado=?, placar=? WHERE id=?').bind(status, res, JSON.stringify(p), it.id), mov(db, it.processo_id, titulo, `${nomeSessao(s)} – ${s.orgao}. ${txt(texto, 600)}`, 'SISTEMA PJe'));
+      if (status === 'julgado') ops.push(consome(it.processo_id));
     }
     ops.push(db.prepare("UPDATE sessoes SET status='encerrada', encerrada_em=? WHERE id=?").bind(agora(), s.id));
     await db.batch(ops);
@@ -263,8 +388,8 @@ export function registraSessoes(app, d) {
     const aguardando = ms.filter(m => m.id !== it.relator_id && m.status === 'ativo' && !votoDe.has(m.id));
     const relatorBox = html`<div class="pn-b rl"><h3>Relator(a)</h3>${rel ? html`<div class="pm">${fotoImg(rel, fotos)}<div class="pt"><div class="nm">${MIN(rel.nome)}</div></div></div>` : ''}${it.proposta ? html`<div class="rl-d">${it.relatorio ? html`<details class="mm vt"><summary>Relatório</summary><div class="ct">${raw(limpa(it.relatorio))}</div></details>` : ''}${it.voto ? html`<details class="mm vt"><summary>Voto</summary><div class="ct">${raw(limpa(it.voto))}</div></details>` : ''}</div>` : html`<p class="vazio">O(A) relator(a) ainda não publicou a proposta de voto.</p>`}</div>`;
     const proposta = it.proposta ? html`<h2 class="sv-t">${it.proposta}</h2>` : html`<h2 class="sv-t vazio">Aguardando o voto do(a) relator(a)</h2>`;
-    const topo = html`<div class="sv-h">${rel ? fotoImg(rel, fotos) : ''}<div class="sv-b">${proposta}<dl class="kv"><dt>Relator(a):</dt><dd>${MIN(rel && rel.nome)}</dd><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd><dt>Processo:</dt><dd><a href="/processo/${it.numero}">${titulo}</a></dd><dt>Data início:</dt><dd>${dia(s.inicio)}</dd><dt>Data prevista fim:</dt><dd>${dia(s.fim)}</dd><dt>Situação:</dt><dd>${situacao(it, mapa)}</dd></dl></div></div>`;
-    const placarHtml = html`<div class="cd"><h2>Placar</h2><div class="pc"><div class="pc1 a"><b>${p.a}</b><small>Com o(a) relator(a)</small></div><div class="pc1 d"><b>${p.d}</b><small>Divergência</small></div><div class="pc1"><b>${p.imp}</b><small>Impedidos/suspeitos</small></div><div class="pc1"><b>${p.pend}</b><small>Aguardando</small></div></div>${barra(p)}<p class="nt" style="margin:10px 0 0">${it.resultado ? html`<b>${RESULT[it.resultado]}</b> (${p.a} × ${p.d}).` : p.formada === 'relator' ? html`<b>Maioria formada com o(a) relator(a)</b> (${p.maioria} de ${p.aptos} votos necessários).` : p.formada === 'divergencia' ? html`<b>Maioria formada pela divergência</b> (${p.maioria} de ${p.aptos} votos necessários).` : html`Maioria: ${p.maioria} de ${p.aptos} votos. Ainda não formada.`}</p></div>`;
+    const topo = html`<div class="sv-h">${rel ? fotoImg(rel, fotos) : ''}<div class="sv-b">${proposta}<dl class="kv"><dt>Relator(a):</dt><dd>${MIN(rel && rel.nome)}</dd><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd><dt>Processo:</dt><dd><a href="/processo/${it.numero}">${titulo}</a></dd><dt>Data início:</dt><dd>${dia(s.inicio)}</dd><dt>Data prevista fim:</dt><dd>${dia(s.fim)}</dd>${it.tipo === 'referendo' ? html`<dt>Natureza:</dt><dd>${tag('REFERENDO DE MEDIDA CAUTELAR', 'b')} <small class="fn">art. 21 do Regimento</small></dd>` : ''}<dt>Situação:</dt><dd>${situacao(it, mapa)}</dd></dl></div></div>`;
+    const placarHtml = html`<div class="cd"><h2>Placar</h2><div class="pc"><div class="pc1 a"><b>${p.a}</b><small>Com o(a) relator(a)</small></div><div class="pc1 d"><b>${p.d}</b><small>Divergência</small></div><div class="pc1"><b>${p.imp}</b><small>Impedidos/suspeitos</small></div><div class="pc1"><b>${p.pend}</b><small>Aguardando</small></div></div>${barra(p)}<p class="nt" style="margin:10px 0 0">${it.resultado ? html`<b>${RESULT[it.resultado]}</b> (${p.a} × ${p.d}).` : p.formada === 'relator' ? html`<b>Maioria formada com o(a) relator(a)</b> (${p.maioria} de ${p.aptos} votos necessários).` : p.formada === 'divergencia' ? html`<b>Maioria formada pela divergência</b> (${p.maioria} de ${p.aptos} votos necessários).` : html`Maioria: ${p.maioria} de ${p.aptos} votos. Ainda não formada.`}${p.quorum ? html` <small class="fn">Quórum exigido: maioria absoluta dos membros do Tribunal, ${p.maioria} votos, mesmo que haja impedidos (${p.quorum}).</small>` : ''}</p></div>`;
 
     // Formulários
     const votoForm = (m, atual, npc) => html`<form method="post" action="/sessoes/${s.id}/item/${it.id}/voto" data-voto>${npc ? html`<label>Votar em nome de (ministro NPC)<select name="ministro_id" required><option value="">Escolha…</option>${npcs.map(x => html`<option value="${x.id}" >${MIN(x.nome)}${votoDe.has(x.id) ? ' (já votou)' : ''}</option>`)}</select></label>` : ''}<fieldset class="ops"><legend class="fl">Voto</legend>${Object.entries(ROT).map(([k, t]) => html`<label class="op"><input type="radio" name="tipo" value="${k}" ${atual && atual.tipo === k ? 'checked' : ''} ${k === 'acompanho_div' && !divs.length ? 'disabled' : ''} required>${t}${k === 'acompanho_div' && !divs.length ? html` <small class="fn">(ainda não há divergência)</small>` : ''}</label>`)}</fieldset><div data-div><label>Acompanhar a divergência de<select name="acompanha_id"><option value="">Escolha…</option>${divs.filter(v => !m || v.ministro_id !== m.id).map(v => html`<option value="${v.ministro_id}" ${atual && atual.acompanha_id === v.ministro_id ? 'selected' : ''}>${MIN(mapa.get(v.ministro_id).nome)}</option>`)}</select></label></div>${rte('texto', 'Voto ou justificativa (opcional; obrigatório para divergir)', atual ? atual.texto : '')}<button class="btn">${atual ? 'Alterar voto' : 'Registrar voto'}</button></form>`;
