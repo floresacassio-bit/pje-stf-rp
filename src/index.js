@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { html, raw, fmt, limpa, sorteia, sorteiaPeso, assina, confere, hashSenha, novoSalt, senhaAleatoria, iguais, canonSenha } from './util.js';
 import { registraSessoes, garanteSessoes, fotosMap, fotoImg, votosPendentes, pautaDoProcesso, painelPauta, quantosAptos } from './sessoes.js';
-import { registraDespacho, processosComDoc } from './despacho.js';
+import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
+import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
 import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
 
 const app = new Hono();
@@ -147,7 +148,15 @@ app.use('*', async (c, next) => {
     const ehAdmin = !s.inst && isAdmin(c.env, s.id), modo = ehAdmin && !!s.adm;
     u = { id: s.id, nick: s.nome, nome: s.nome, ehAdmin, admin: modo, oab: !!s.oab, perfis: [], ministro: null, pendente: false, naoLidas: 0, teste: null, hab: new Map() };
     const como = ehAdmin && !modo && typeof s.como === 'string' ? /^(adv|min):(\d+)$/.exec(s.como) : null;
-    if (como) {
+    if (como && prefixo(s.id) && !/^\/(modo-teste\/sair|sair)$/.test(url.pathname)) {
+      // Modo de teste isolado: daqui em diante todo acesso ao banco vai para a cópia temporária do administrador
+      const real = c.env.DB;
+      await Promise.all([garanteArquivos(real), garanteNotif(real), garanteSessoes(real), garanteDocs(real)]);
+      if (!(await existeTeste(real, s.id))) await criaTeste(real, s.id);
+      c.set('dbReal', real);
+      c.env = { ...c.env, DB: bancoTeste(real, prefixo(s.id)) };
+    }
+    if (como && !/^\/(modo-teste\/sair|sair)$/.test(url.pathname)) {
       // Modo de teste: o administrador vê o site como um advogado ou ministro já cadastrado
       if (como[1] === 'adv') { const x = await perfilCom(c.env.DB, +como[2]); if (x) { u.perfis = [x]; u.nome = x.nome; u.teste = { tipo: 'adv', nome: x.nome }; await carregaHab(c.env.DB, u); } }
       else { const x = await c.env.DB.prepare('SELECT * FROM ministros WHERE id=?').bind(+como[2]).first(); if (x) { u.ministro = x; u.nome = x.nome; u.teste = { tipo: 'min', nome: MIN(x.nome) }; } }
@@ -204,7 +213,11 @@ app.get('/auth/callback', async c => {
   await entrar(c, me.id, nome);
   return c.redirect(tem.i ? '/cadastro' : '/');
 });
-app.get('/sair', c => { deleteCookie(c, 'sid', { path: '/' }); return c.redirect('/'); });
+app.get('/sair', async c => {
+  const u = c.get('u');
+  if (u && u.ehAdmin) { try { await apagaTeste(c.env.DB, u.id); } catch { /* a limpeza automática cuida depois */ } }
+  deleteCookie(c, 'sid', { path: '/' }); return c.redirect('/');
+});
 
 // ---------- Acesso institucional: login e senha, sem Discord (PGR, AGU, chefe do governo, advogados, autoridades) ----------
 app.get('/acesso', c => {
@@ -241,6 +254,7 @@ app.get('/dev-login', async c => {
 // ---------- Modo administrativo: acesso separado, só para administradores ----------
 app.post('/modo-admin/entrar', async c => {
   const u = c.get('u'); if (!u || !u.ehAdmin) return c.text('Acesso negado.', 403);
+  try { await apagaTeste(c.env.DB, u.id); } catch { /* a limpeza automática cuida depois */ }
   await entrar(c, u.id, u.nick, { oab: u.oab ? 1 : 0, adm: 1 });
   return c.redirect('/admin', 303);
 });
@@ -476,7 +490,8 @@ app.get('/arquivo/:id', async c => {
   const corpo = new ReadableStream({
     async pull(ctrl) {
       try {
-        const x = await db.prepare('SELECT dados FROM arquivo_partes WHERE arquivo_id=? AND n=?').bind(id, i).first();
+        let x = await db.prepare('SELECT dados FROM arquivo_partes WHERE arquivo_id=? AND n=?').bind(id, i).first();
+        if (!x && c.get('dbReal')) x = await c.get('dbReal').prepare('SELECT dados FROM arquivo_partes WHERE arquivo_id=? AND n=?').bind(id, i).first();   // modo de teste: arquivos que já existiam
         if (!x) throw new Error('parte ausente');
         const bin = atob(x.dados), b = new Uint8Array(bin.length);
         for (let k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
@@ -562,26 +577,36 @@ app.get('/admin/teste', async c => {
   const temTeste = perfis.some(x => x.discord_id === ADV_TESTE);
   return pagina(c, 'Modo de teste', 'Modo de teste', html`<div class="cd"><h2>Ver como advogado</h2><p>Abre o site exatamente como o advogado escolhido o vê: menu, processos, protocolo de ação e petições.</p><form class="il" method="post" action="/admin/teste/entrar"><input type="hidden" name="tipo" value="adv"><select name="id" aria-label="Advogado">${temTeste ? '' : html`<option value="novo">Advogado de teste (criar agora)</option>`}${perfis.map(x => html`<option value="${x.id}">${x.nome}${x.oab ? ' (' + oabTxt(x.oab) + ')' : ''}${x.discord_id === ADV_TESTE ? ' – teste' : ''}</option>`)}</select><button class="btn">Entrar como advogado</button></form></div>
 <div class="cd"><h2>Ver como ministro</h2><p>Abre o site como o ministro escolhido o vê: processos do gabinete, pedidos de liminar, despachos, decisões e nível de sigilo.</p>${mins.length ? html`<form class="il" method="post" action="/admin/teste/entrar"><input type="hidden" name="tipo" value="min"><select name="id" aria-label="Ministro">${mins.map(m => html`<option value="${m.id}">${MIN(m.nome)}${m.presidente ? ' (presidente)' : ''}</option>`)}</select><button class="btn">Entrar como ministro</button></form>` : html`<p class="vazio">Nenhum ministro cadastrado. Cadastre um em <a href="/admin/ministros">Ministros</a>.</p>`}</div>
-<div class="cd"><p class="nt"><b>Atenção:</b> no modo de teste o que você fizer (protocolar, peticionar, lançar decisão, mudar sigilo) é gravado de verdade, em nome da pessoa escolhida, e fica no log de auditoria com a sua identidade. Para não misturar com dados reais, prefira o “Advogado de teste”.</p></div>`, 200, { sub: 'Entre como advogado ou ministro para conferir como o site aparece para eles.' });
+<div class="cd"><p class="nt"><b>Nada é de verdade aqui.</b> Ao entrar, o site cria uma cópia temporária dos dados só para você. Tudo o que fizer (protocolar, peticionar, lançar decisão, redigir despacho, mudar sigilo, enviar arquivos) acontece só nessa cópia: ninguém vê e o site real não muda. Ao sair do modo de teste, a cópia é apagada e tudo o que você fez some.</p></div>`, 200, { sub: 'Entre como advogado ou ministro para conferir como o site aparece para eles.' });
 });
 app.post('/admin/teste/entrar', async c => {
   const u = c.get('u'), b = await c.req.parseBody(), db = c.env.DB;
   let tipo = b.tipo === 'min' ? 'min' : 'adv', id = parseInt(b.id, 10), nome;
-  if (tipo === 'adv') {
-    if (b.id === 'novo') {
-      const ex = await db.prepare('SELECT * FROM perfis WHERE discord_id=?').bind(ADV_TESTE).first();
-      id = ex ? ex.id : (await db.prepare("INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,1) RETURNING id").bind(ADV_TESTE, 'ADVOGADO TESTE', '999999/2026').first()).id;
-      nome = 'ADVOGADO TESTE';
-    } else { const x = await db.prepare('SELECT nome FROM perfis WHERE id=?').bind(id).first(); nome = x && x.nome; }
-  } else { const x = await db.prepare('SELECT nome FROM ministros WHERE id=?').bind(id).first(); nome = x && x.nome; }
-  if (!nome || !Number.isFinite(id)) return falha(c, 'Pessoa não encontrada.');
+  const novoAdv = tipo === 'adv' && b.id === 'novo';
+  if (novoAdv) nome = 'ADVOGADO TESTE';
+  else if (tipo === 'adv') { const x = await db.prepare('SELECT nome FROM perfis WHERE id=?').bind(id).first(); nome = x && x.nome; }
+  else { const x = await db.prepare('SELECT nome FROM ministros WHERE id=?').bind(id).first(); nome = x && x.nome; }
+  if (!nome || (!novoAdv && !Number.isFinite(id))) return falha(c, 'Pessoa não encontrada.');
+  if (!prefixo(u.id)) return falha(c, 'Não foi possível abrir o modo de teste para esta conta.');
+  // Cópia temporária dos dados: tudo o que for feito no teste acontece só nela e some ao sair
+  try {
+    await Promise.all([garanteArquivos(db), garanteNotif(db), garanteSessoes(db), garanteDocs(db)]);
+    await criaTeste(db, u.id);
+    if (novoAdv) {
+      const t = bancoTeste(db, prefixo(u.id));
+      const ex = await t.prepare('SELECT id FROM perfis WHERE discord_id=?').bind(ADV_TESTE).first();
+      id = ex ? ex.id : (await t.prepare("INSERT INTO perfis(discord_id,nome,oab,npc) VALUES(?,?,?,1) RETURNING id").bind(ADV_TESTE, 'ADVOGADO TESTE', '999999/2026').first()).id;
+    }
+  } catch (e) { return falha(c, 'Não foi possível preparar o modo de teste: ' + (e && e.message || e)); }
   await entrar(c, u.id, u.nick, { oab: u.oab ? 1 : 0, como: tipo + ':' + id });
-  await log(c, 'modo de teste', `entrou como ${tipo === 'adv' ? 'advogado' : 'ministro'}: ${nome}`);
+  await log(c, 'modo de teste', `entrou (cópia isolada) como ${tipo === 'adv' ? 'advogado' : 'ministro'}: ${nome}`);
   return c.redirect('/', 303);
 });
 app.post('/modo-teste/sair', async c => {
   const u = c.get('u'); if (!u || !u.ehAdmin) return c.text('Acesso negado.', 403);
+  await apagaTeste(c.env.DB, u.id);   // apaga toda a cópia: nada do que foi feito no teste fica
   await entrar(c, u.id, u.nick, { oab: u.oab ? 1 : 0, adm: 1 });
+  await log(c, 'modo de teste', 'saiu; cópia de teste apagada');
   return c.redirect('/admin/teste', 303);
 });
 // Ações feitas no modo de teste ficam registradas
