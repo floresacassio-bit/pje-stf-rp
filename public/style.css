@@ -220,3 +220,7 @@ a.cl-a:hover,a.cl-a:focus-visible{background:var(--claro)}
 .anx-f .nt{margin:8px 0 0}
 .anx-f p{margin:0}
 .anx-f .op{padding:0 0 0 4px}
+.pt details.dk{margin-top:4px}
+.pt details.dk>summary{min-height:36px;padding:0 12px 0 8px;font-size:13px}
+.pt details.dk .ic2{width:20px;height:20px}
+.pt details.dk>.ct{max-width:none}

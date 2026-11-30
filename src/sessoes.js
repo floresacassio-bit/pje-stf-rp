@@ -58,8 +58,6 @@ const hrefAnexo = x => `/arquivo/${x.arquivo_id}`;
 const anexoLinha = x => html`<p class="anx">${CLIPE}<span>Anexo:</span><a href="${hrefAnexo(x)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a></p>`;
 // Selo pequeno com o clipe, para ver de relance que o voto tem arquivo anexado
 const seloAnexo = x => html`<a class="chip" href="${hrefAnexo(x)}" target="_blank" rel="noopener" data-arq title="Voto anexado: ${x.titulo}">${CLIPE}Anexo</a>`;
-// Só o clipe, ao lado do nome do ministro
-const clipeLink = (x, quem) => html`<a class="cl-a" href="${hrefAnexo(x)}" target="_blank" rel="noopener" data-arq title="Voto anexado: ${x.titulo}" aria-label="Abrir o voto anexado de ${quem}">${CLIPE}</a>`;
 // Campo dos formulários: escolher o arquivo do voto (envio em partes feito pelo app.js) e, se já houver, manter/trocar/remover
 const campoAnexo = (idc, atual) => html`<div class="anx-f"><span class="fl">${CLIPE} Voto formatado em arquivo (opcional)</span>${atual ? html`<p class="anx">${CLIPE}<span>Anexo atual:</span><a href="${hrefAnexo(atual)}" target="_blank" rel="noopener" data-arq>${atual.titulo}</a><label class="op"><input type="checkbox" name="remover_anexo" value="1">Remover o anexo</label></p>` : ''}<div id="${idc}"></div><p><button type="button" class="bs" data-addfile="#${idc}" data-uno>${atual ? 'Trocar o arquivo' : 'Anexar arquivo'}</button></p><p class="nt">PDF, imagem ou texto, até 10 MB. Anexe o voto já formatado e fundamentado; o resumo continua aparecendo no painel, agora com o selo de anexo.</p></div>`;
 // Arquivo enviado nesta requisição (campos anexo_titulo / anexo_url): precisa ser do próprio usuário, estar completo e ainda não ter sido usado
@@ -427,7 +425,7 @@ export function registraSessoes(app, d) {
     const divs = votos.filter(v => v.tipo === 'diverjo');
 
     // Caixas de votos
-    const linha = (m, v) => { const ax = anxDe(m.id); return html`<div class="pm ${v && v.tipo === 'diverjo' ? 'dvx' : ''}">${fotoImg(m, fotos)}<div class="pt"><div class="nm">${MIN(m.nome)}${ax ? clipeLink(ax, MIN(m.nome)) : ''}</div>${v && v.tipo === 'acompanho_div' ? html`<small class="fn">Acompanha: ${MIN((mapa.get(v.acompanha_id) || {}).nome)}</small>` : ''}${v && (v.texto || ax) ? html`<details class="mm vt"><summary>Ver voto</summary><div class="ct">${v.texto ? raw(limpa(v.texto)) : ''}${ax ? anexoLinha(ax) : ''}</div></details>` : ''}</div></div>`; };
+    const linha = (m, v) => { const ax = anxDe(m.id); return html`<div class="pm ${v && v.tipo === 'diverjo' ? 'dvx' : ''}">${fotoImg(m, fotos)}<div class="pt"><div class="nm">${MIN(m.nome)}</div>${v && v.tipo === 'acompanho_div' ? html`<small class="fn">Acompanha: ${MIN((mapa.get(v.acompanha_id) || {}).nome)}</small>` : ''}${v && (v.texto || ax) ? html`<details class="mm vt dk vot"><summary>${ICO_VOTO}Voto${ax ? html` <span class="chip" title="Voto formatado anexado">${CLIPE}Anexo</span>` : ''}</summary><div class="ct">${v.texto ? raw(limpa(v.texto)) : ''}${ax ? anexoLinha(ax) : ''}</div></details>` : ''}</div></div>`; };
     const caixa = (tipo, titulo, cls, vazio) => {
       const l = votos.filter(v => v.tipo === tipo);
       if (!l.length && !vazio) return '';
