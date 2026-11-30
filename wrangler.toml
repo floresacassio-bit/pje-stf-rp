@@ -1,4 +1,4 @@
-name = "pje-stf-rp"
+name = "pje-stf"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
 
