@@ -1,0 +1,108 @@
+/* Editor de despachos e visualização do documento – padrão dos despachos do STF.
+   Fonte: TeX Gyre Pagella (licença GUST, ver /fonts/LICENCA-TeXGyre-GUST.txt), equivalente livre do Palatino. */
+@font-face{font-family:'PJe Pagella';src:url(/fonts/pagella-regular.woff2) format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:'PJe Pagella';src:url(/fonts/pagella-bold.woff2) format('woff2');font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:'PJe Pagella';src:url(/fonts/pagella-italic.woff2) format('woff2');font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:'PJe Pagella';src:url(/fonts/pagella-bolditalic.woff2) format('woff2');font-weight:700;font-style:italic;font-display:swap}
+
+/* ---------- Folha A4 ---------- */
+.pg.wide{padding:14px 16px 48px}
+.folha-wrap{padding:6px 0 18px;overflow-x:auto}
+.folha{box-sizing:border-box;position:relative;width:21cm;min-height:29.7cm;margin:0 auto;padding:2.2cm 2cm 2.5cm 4cm;background:#fff;color:#000;box-shadow:0 1px 3px rgba(0,0,0,.28),0 10px 28px rgba(0,0,0,.09)}
+.doc{font:13pt/1.5 'PJe Pagella','Palatino Linotype',Palatino,'Book Antiqua',serif;font-kerning:normal;text-align:justify;-webkit-print-color-adjust:exact;print-color-adjust:exact;overflow-wrap:break-word}
+.doc p{margin:0}
+
+/* Cabeçalho: classe e número, depois RELATOR / REQTE.(S) / ADV.(A/S)… com os dois-pontos alinhados */
+.d-cab{margin:0 0 1.5em;position:relative;break-inside:avoid}
+.doc .d-tit{margin:0 0 1.1em;font-weight:700;font-variant:small-caps;text-align:left}
+.d-lin{display:grid;grid-template-columns:6cm 1fr;position:relative}
+.d-rot{font-weight:700;font-variant:small-caps;text-align:left}
+.d-val{font-variant:small-caps;text-align:justify;padding-left:.6em;text-indent:-.6em}
+.d-val::before{content:":";display:inline-block;width:.6em;text-indent:0}
+
+/* Corpo */
+.d-corpo{counter-reset:pn;min-height:3em;outline:none}
+.d-corpo p,.d-corpo>div{margin:0;text-indent:1cm;text-align:justify;orphans:2;widows:2}
+.d-esp .d-corpo p,.d-esp .d-corpo>div{margin-bottom:19.5pt}
+.d-corpo p.d-nr{text-indent:0}
+.d-corpo p.d-pn{counter-increment:pn}
+.d-corpo p.d-pn::before{content:counter(pn) ".";display:inline-block;width:2cm;text-indent:0}
+.d-corpo p.d-ct{text-align:center;text-indent:0;font-weight:700;text-decoration:underline;margin:1.1em 0}
+.d-corpo p.d-tt{text-align:left;font-weight:700;margin:.9em 0 .3em}
+.d-corpo p.d-st{text-align:left;font-weight:700;font-style:italic;margin:.7em 0 .2em}
+.d-corpo p.d-ml{text-align:left;font-weight:700;text-transform:uppercase;margin:1.1em 0}
+.d-corpo .d-ci{margin:.6em 0 .6em 3cm;text-indent:0;font-size:12pt;line-height:1.3}
+.d-corpo .d-em{margin:.6em 0 .6em 6cm;text-indent:0;font-size:12pt;line-height:1.3}
+.d-corpo .d-ci p,.d-corpo .d-em p{text-indent:0;margin:0 0 .3em;font-size:inherit}
+.d-corpo ul,.d-corpo ol{margin:0 0 0 1cm;padding-left:1cm}
+.d-corpo li{text-indent:0}
+.d-corpo a{color:#1a4f9c;text-decoration:underline}
+.d-vs{font-variant:small-caps}.d-nvs{font-variant:normal}
+
+/* Fecho e assinatura */
+.d-data{margin:0;text-indent:1cm;text-align:left}
+.d-esp .d-data{margin-top:19.5pt}
+.d-ass{margin-top:2.6em;text-align:center;break-inside:avoid}
+.d-ass p{text-indent:0;text-align:center}
+.d-ass p:last-child{font-size:11pt}
+.d-ass b{font-weight:700}
+
+/* ---------- Editor ---------- */
+.edr [contenteditable]{outline:none;cursor:text}
+.edr .d-cab [contenteditable]:hover{background:#f1f5ec}
+.edr .d-cab [contenteditable]:focus,.edr .d-data:focus,.edr .d-ass [contenteditable]:focus{background:#eaf1e1;box-shadow:0 0 0 2px #9fb18f;border-radius:2px}
+.edr .d-ass [contenteditable]:hover,.edr .d-data:hover{background:#f1f5ec}
+.edr .d-lin .rm{position:absolute;left:-1.2cm;top:2px;display:none;width:24px;height:24px;min-height:0;padding:0;border:1px solid #b6c3aa;border-radius:50%;background:#fff;color:#8a3a35;font:700 15px/1 system-ui;cursor:pointer}
+.edr .d-lin:hover .rm,.edr .d-lin:focus-within .rm{display:block}
+.edr .add-lin{margin-top:8px;min-height:32px;font-size:12px;font:12px system-ui;text-indent:0;margin-left:-1.4cm}
+.pgb{position:absolute;left:0;right:0;height:0;border-top:1px dashed #b8c4ad;pointer-events:none}
+.pgb span{position:absolute;right:8px;top:-9px;background:#fff;padding:0 6px;font:11px system-ui,sans-serif;color:#8a967f}
+
+.eb-card{background:#fff;border:1px solid var(--linha);border-radius:6px;padding:8px 10px 6px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.07)}
+.eb-fixo{position:sticky;top:var(--h);z-index:20}
+.eb-linha{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:flex-end}
+.eb-linha label{margin:0;font-size:12px;flex:1 1 170px;max-width:250px}
+.eb-linha select,.eb-linha input{min-height:34px;padding:3px 8px;margin-top:2px;font-size:13px}
+.eb-linha select{padding-right:36px}
+.tl2{display:flex;flex-wrap:wrap;align-items:center;gap:1px;margin-top:8px;padding:2px 4px;background:#f3f5ef;border:1px solid #d3dbc9;border-radius:4px}
+.tl2 .tbn{min-width:34px;min-height:34px;font-size:15px}
+.tl2 .tbn:hover{background:#e3ebd9}
+.sp1{width:1px;height:22px;background:#c9d2bf;margin:0 5px}
+.se{width:auto;min-height:34px;margin:0 2px;padding:2px 30px 2px 8px;font-size:13px}
+.se.tam{width:72px}
+.vsb{font:700 15px 'PJe Pagella',serif;font-variant:small-caps}
+.ac1{position:relative;font-weight:700;font-size:16px;line-height:1;display:inline-block}
+.ac1 .bar{display:block;height:3px;background:#000;margin-top:1px}
+.ins{font-size:13px;padding:0 4px;white-space:nowrap}
+.pw{position:relative;display:inline-flex}
+.pop{position:absolute;top:100%;left:0;z-index:40;min-width:230px;background:#fff;border:1px solid #c9d2bf;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:10px;margin-top:4px}
+.pw:last-child .pop{left:auto;right:0;min-width:340px}
+.swg{display:grid;grid-template-columns:repeat(8,24px);gap:4px;margin-bottom:8px}
+.sw{width:24px;height:24px;min-height:0;padding:0;border:1px solid #777;border-radius:3px;cursor:pointer}
+.pop label{margin-bottom:8px}
+.pop .bl,.pop .bs{min-height:32px}
+.pbt{display:flex;gap:8px;margin:6px 0 0}
+.ph1{font-size:12px;font-weight:700;color:#2c4d1a;margin:8px 0 4px}.ph1:first-child{margin-top:0}
+.lnh,.simb{display:flex;flex-wrap:wrap;gap:4px}
+.simb .bs{min-width:36px;padding:0 6px}
+.frm{display:flex;flex-direction:column;align-items:flex-start;max-height:250px;overflow:auto}
+.frm .bl{text-align:left;text-decoration:none;font-size:13px;min-height:30px}.frm .bl:hover{background:#eef3e8}
+.eb-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.eb-acoes .sp{flex:1}
+.eb-acoes .bs,.eb-acoes .btn{min-height:36px}
+.eb-st{font-size:12px;color:var(--mudo)}.eb-st.er{color:#a12622;font-weight:600}
+.edr>.eb-acoes{margin:0 0 10px}
+.lkbox{margin-top:14px}
+details.cd.mm{margin-bottom:12px}
+
+/* ---------- Impressão / PDF ---------- */
+@media print{
+  html,body{background:#fff}
+  .top,.side,.ph0,.no-print,.ov,.skip,.msg,.tst,.eb-card,.pgb,.edr .rm,.add-lin{display:none!important}
+  .shell{display:block}.main{min-height:0}
+  .pg,.pg.wide{padding:0}.folha-wrap{padding:0;overflow:visible}
+  .folha{width:auto;min-height:0;margin:0;padding:0;box-shadow:none;zoom:1!important}
+  .edr [contenteditable]{background:none!important;box-shadow:none!important}
+  .d-corpo a{color:#000}
+}
+@media (max-width:900px){.eb-fixo{position:static}.pop,.pw:last-child .pop{position:fixed;left:10px;right:10px;top:auto;bottom:10px;min-width:0;max-height:70vh;overflow:auto}}
