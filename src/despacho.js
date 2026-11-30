@@ -135,7 +135,7 @@ export function registraDespacho(app, d) {
   const negado = c => c.text('Acesso negado: só o(a) relator(a) do processo (ou a administração) redige despachos aqui.', 403);
   const classeCss = p => String(p.classe).replace(/[^A-Za-z0-9 .\-]/g, '').toUpperCase() + ' ' + NUM(p.numero);
   // Página A4 como nos despachos do STF: margens 4 cm (esq.) e 2 cm; a partir da 2ª página, “CLASSE N / DF” em versalete no alto e o número no canto inferior direito
-  const cssPagina = p => html`<style>@page{size:A4;margin:3.9cm 2cm 2.5cm 4cm;@top-left{content:"${raw(classeCss(p))} / DF";font:700 10.4pt 'PJe Pagella',serif;font-variant:small-caps;vertical-align:top;padding-top:2.2cm}@bottom-right{content:counter(page);font:10.4pt 'PJe Pagella',serif;vertical-align:top;padding-top:.5cm}@top-center{content:"Supremo Tribunal Federal";font:italic 22pt 'PJe Chorus','URW Chancery L',cursive;vertical-align:top;padding:.5cm 2cm 0 0;white-space:nowrap}}@page :first{margin-top:3.5cm;@top-left{content:none}@bottom-right{content:none}}</style>`;
+  const cssPagina = p => html`<style>@page{size:A4;margin:3.9cm 2cm 2.5cm 4cm;@top-left{content:"${raw(classeCss(p))} / DF";font:700 10.4pt 'PJe Pagella',serif;font-variant:small-caps;vertical-align:top;padding-top:2.2cm}@bottom-right{content:counter(page);font:10.4pt 'PJe Pagella',serif;vertical-align:top;padding-top:.5cm}@top-center{content:url(/img/stf-titulo.svg);vertical-align:top;padding:.14cm 1.64cm 0 0}}@page :first{margin-top:3.5cm;@top-left{content:none}@bottom-right{content:none}}</style>`;
 
   app.get('/processo/:n/despacho', async c => {
     const db = c.env.DB, u = c.get('u'), n = parseInt(c.req.param('n'), 10);
@@ -170,7 +170,7 @@ ${barra(dados)}
 </div>
 <details class="cd mm no-print"><summary>Consultar o processo (petição inicial e andamentos)</summary>
 <div class="ct"><p><b>Assunto:</b> ${p.assunto}</p>${p.sintese ? html`<p><b>Síntese dos fatos</b></p><div>${raw(limpa(p.sintese))}</div>` : ''}${p.pedido ? html`<p><b>Pedido</b></p><div>${raw(limpa(p.pedido))}</div>` : ''}<p><b>Últimos andamentos</b></p><ul>${ands.map(a => html`<li>${a.seq}. ${fmt(a.quando)} – ${a.titulo} (${String(a.responsavel).split('|')[0]})</li>`)}</ul></div></details>
-<div class="folha-wrap"><div class="folha" data-folha><div class="d-stf" aria-hidden="true" contenteditable="false">Supremo Tribunal Federal</div>${docHtml(s, true)}</div></div>
+<div class="folha-wrap"><div class="folha" data-folha><img class="d-stf" src="/img/stf-titulo.svg" alt="Supremo Tribunal Federal" draggable="false">${docHtml(s, true)}</div></div>
 <p class="nt no-print">Dicas: clique em qualquer parte do documento para editar (inclusive o cabeçalho e a assinatura). Ctrl+Z/Ctrl+Y desfazem e refazem. Ao imprimir, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés” do navegador. As quebras de página mostradas na tela são aproximadas.</p>
 <form method="post" action="/processo/${p.numero}/despacho/descartar" class="no-print" data-confirma="Descartar o rascunho e recomeçar do modelo? O texto atual será perdido."><button class="bl">Descartar rascunho e recomeçar</button></form>
 <div class="lkbox no-print"><a class="bs" href="/processo/${p.numero}">← Voltar ao processo</a></div>
@@ -238,7 +238,7 @@ ${barra(dados)}
     const corpo = html`${cssPagina(p)}
 <div class="edr"><div class="eb-acoes no-print"><a class="bs" href="/processo/${p.numero}">← Voltar ao processo</a><span class="sp"></span><span class="eb-st">${r.titulo} · movimentação ${r.seq} · ${fmt(r.quando)}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
 <p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>
-<div class="folha-wrap"><div class="folha"><div class="d-stf" aria-hidden="true">Supremo Tribunal Federal</div>${docHtml(s, false)}</div></div></div>`;
+<div class="folha-wrap"><div class="folha"><img class="d-stf" src="/img/stf-titulo.svg" alt="Supremo Tribunal Federal">${docHtml(s, false)}</div></div></div>`;
     return pagina(c, `${r.titulo} – ${titulo}`, 'Documento', corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">Processo ${titulo}</a> › ${r.titulo.toLowerCase()}`, css: ['/editor.css'], js: ['/editor.js'], wide: true });
   });
 }
