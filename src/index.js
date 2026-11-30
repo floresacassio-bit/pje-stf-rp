@@ -344,7 +344,7 @@ app.get('/processo/:n', async c => {
   await garanteArquivos(db);
   const anx = (await db.prepare("SELECT x.* FROM anexos x WHERE x.andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?) ORDER BY x.id").bind(p.id).all()).results;
   const rot = rotulosDe(p.classe);
-  const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${[adv, ...habs].filter(Boolean).map(x => x.funcao ? x.funcao.toUpperCase() + ' – ' + x.nome : x.nome + (x.oab ? ' (' + oabTxt(x.oab) + ')' : '')).join(' / ') || '–'}</b></div></div>`;
+  const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${[adv, ...habs].filter(x => x && !/procurador-geral da rep/i.test(x.funcao || '')).map(x => x.funcao ? x.funcao.toUpperCase() + ' – ' + x.nome : x.nome + (x.oab ? ' (' + oabTxt(x.oab) + ')' : '')).join(' / ') || '–'}</b></div></div>`;
   const eAdm = !!(u && u.admin), vazio = raw('<td></td>');
   const linhas = ands.map((a, i) => {
     const ax = anx.filter(x => x.andamento_id === a.id);
