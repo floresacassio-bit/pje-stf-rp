@@ -5,10 +5,14 @@
 @font-face{font-family:'PJe Pagella';src:url(/fonts/pagella-italic.woff2) format('woff2');font-weight:400;font-style:italic;font-display:swap}
 @font-face{font-family:'PJe Pagella';src:url(/fonts/pagella-bolditalic.woff2) format('woff2');font-weight:700;font-style:italic;font-display:swap}
 
+@font-face{font-family:'PJe Chorus';src:url(/fonts/chorus-italic.woff2) format('woff2');font-weight:400;font-style:italic;font-display:swap}
+/* Cabeçalho caligráfico “Supremo Tribunal Federal” (TeX Gyre Chorus, licença GUST, equivalente livre do Zapf Chancery) */
+
 /* ---------- Folha A4 ---------- */
 .pg.wide{padding:14px 16px 48px}
 .folha-wrap{padding:6px 0 18px;overflow-x:auto}
-.folha{box-sizing:border-box;position:relative;width:21cm;min-height:29.7cm;margin:0 auto;padding:2.2cm 2cm 2.5cm 4cm;background:#fff;color:#000;box-shadow:0 1px 3px rgba(0,0,0,.28),0 10px 28px rgba(0,0,0,.09)}
+.folha{box-sizing:border-box;position:relative;width:21cm;min-height:29.7cm;margin:0 auto;padding:3.5cm 2cm 2.5cm 4cm;background:#fff;color:#000;box-shadow:0 1px 3px rgba(0,0,0,.28),0 10px 28px rgba(0,0,0,.09)}
+.d-stf{position:absolute;top:.55cm;left:0;right:0;text-align:center;font:italic 22pt/1.25 'PJe Chorus','URW Chancery L','Apple Chancery',cursive;color:#000;pointer-events:none;user-select:none;-webkit-user-select:none}
 .doc{font:13pt/1.5 'PJe Pagella','Palatino Linotype',Palatino,'Book Antiqua',serif;font-kerning:normal;text-align:justify;-webkit-print-color-adjust:exact;print-color-adjust:exact;overflow-wrap:break-word}
 .doc p{margin:0}
 
@@ -101,6 +105,7 @@ details.cd.mm{margin-bottom:12px}
   .top,.side,.ph0,.no-print,.ov,.skip,.msg,.tst,.eb-card,.pgb,.edr .rm,.add-lin{display:none!important}
   .shell{display:block}.main{min-height:0}
   .pg,.pg.wide{padding:0}.folha-wrap{padding:0;overflow:visible}
+  .d-stf{display:none}
   .folha{width:auto;min-height:0;margin:0;padding:0;box-shadow:none;zoom:1!important}
   .edr [contenteditable]{background:none!important;box-shadow:none!important}
   .d-corpo a{color:#000}
