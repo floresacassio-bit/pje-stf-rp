@@ -49,6 +49,79 @@ export function limpa(s = '') {
   while (pilha.length) r += fecha(pilha.pop());
   return r;
 }
+
+// ---------- Limpeza do texto do editor de despachos (mais rico que limpa) ----------
+// Mantém: negrito, itálico, sublinhado, riscado, sobrescrito/subscrito, links http(s), listas, parágrafos com classe
+// (da lista abaixo) e alguns estilos de valor numérico (alinhamento, espaçamento, recuo, tamanho, cor, realce).
+// Tudo o mais é descartado; o texto é sempre preservado.
+const CLS_BLOCO = new Set(['d-ct', 'd-ci', 'd-em', 'd-tt', 'd-st', 'd-pn', 'd-ml', 'd-nr']);
+const CLS_SPAN = new Set(['d-vs', 'd-nvs']);
+const attrDe = (attrs, nome) => { const m = new RegExp('(?:^|[\\s"\'/])' + nome + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i').exec(attrs); return m ? (m[1] ?? m[2] ?? '') : ''; };
+const classesDe = (attrs, ok) => attrDe(attrs, 'class').split(/\s+/).filter(x => ok.has(x));
+const decl = attrs => Object.fromEntries(attrDe(attrs, 'style').split(';').map(x => { const i = x.indexOf(':'); return i < 0 ? null : [x.slice(0, i).trim().toLowerCase(), x.slice(i + 1).trim().toLowerCase()]; }).filter(x => x && x[0]));
+const hex2 = n => ('0' + Math.max(0, Math.min(255, n | 0)).toString(16)).slice(-2);
+export function corOk(v) {
+  v = String(v || '').trim().toLowerCase(); let m;
+  if ((m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(v))) return m[1].length === 3 ? '#' + [...m[1]].map(x => x + x).join('') : v;
+  if ((m = /^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/.exec(v))) { if (m[4] !== undefined && parseFloat(m[4]) === 0) return ''; return '#' + hex2(+m[1]) + hex2(+m[2]) + hex2(+m[3]); }
+  return '';
+}
+const numCom = (v, un, min, max) => { const m = /^(-?\d{1,3}(?:\.\d{1,3})?)(cm|pt|em|px)$/.exec(v); if (!m || !un.includes(m[2])) return ''; const n = +m[1]; return n >= min && n <= max ? m[1] + m[2] : ''; };
+const estiloBloco = d => {
+  const o = [];
+  if (/^(left|right|center|justify)$/.test(d['text-align'] || '')) o.push('text-align:' + d['text-align']);
+  const lh = /^(\d(?:\.\d{1,2})?)$/.exec(d['line-height'] || ''); if (lh && +lh[1] >= 0.8 && +lh[1] <= 3) o.push('line-height:' + lh[1]);
+  for (const k of ['margin-left', 'margin-right']) { const v = numCom(d[k] || '', ['cm', 'em', 'pt', 'px'], 0, 20); if (v) o.push(k + ':' + v); }
+  for (const k of ['margin-top', 'margin-bottom']) { const v = numCom(d[k] || '', ['cm', 'em', 'pt', 'px'], 0, 6); if (v) o.push(k + ':' + v); }
+  const ti = numCom(d['text-indent'] || '', ['cm', 'em', 'pt', 'px'], 0, 6); if (ti) o.push('text-indent:' + ti);
+  return o.length ? ` style="${o.join(';')}"` : '';
+};
+function traduzDoc(tag, attrs) {
+  const d = decl(attrs), fw = d['font-weight'] || '', fs = d['font-style'] || '', td = (d['text-decoration'] || '') + ' ' + (d['text-decoration-line'] || '');
+  if (tag === 'b' || tag === 'strong') return fw && !negrito(fw) ? [] : ['b'];
+  if (tag === 'i' || tag === 'em') return fs === 'normal' ? [] : ['i'];
+  if (tag === 'u') return ['u'];
+  if (tag === 's' || tag === 'strike' || tag === 'del') return ['s'];
+  if (tag === 'sup' || tag === 'sub') return [tag];
+  if (tag === 'a') { const h = attrDe(attrs, 'href').trim(); return /^https?:\/\/[^\s"'<>`\\]{1,1500}$/i.test(h) ? [`a href="${h}" target="_blank" rel="noopener noreferrer"`] : []; }
+  if (tag === 'font') { const c = corOk(attrDe(attrs, 'color')); return c ? [`span style="color:${c}"`] : []; }
+  if (tag === 'span') {
+    const o = [], cl = classesDe(attrs, CLS_SPAN);
+    if (negrito(fw)) o.push('b'); if (fs === 'italic') o.push('i'); if (td.includes('underline')) o.push('u'); if (td.includes('line-through')) o.push('s');
+    if (/super/.test(d['vertical-align'] || '')) o.push('sup'); else if (/sub/.test(d['vertical-align'] || '')) o.push('sub');
+    if ((d['font-variant'] || '').includes('small-caps') || (d['font-variant-caps'] || '').includes('small-caps')) cl.push('d-vs');
+    const st = [], fz = /^(\d{1,2}(?:\.\d)?)(pt|px)$/.exec(d['font-size'] || ''); if (fz && +fz[1] >= 6 && +fz[1] <= 60) st.push('font-size:' + fz[1] + fz[2]);
+    const c = corOk(d.color), bg = corOk(d['background-color'] || d.background); if (c && c !== '#000000') st.push('color:' + c); if (bg && bg !== '#ffffff') st.push('background-color:' + bg);
+    if (cl.length || st.length) o.push('span' + (cl.length ? ` class="${[...new Set(cl)].join(' ')}"` : '') + (st.length ? ` style="${st.join(';')}"` : ''));
+    return o;
+  }
+  if (/^h[1-6]$/.test(tag)) return ['p class="d-tt"'];
+  if (tag === 'blockquote') return ['div class="d-ci"'];
+  if (tag === 'p' || tag === 'div') { const cl = classesDe(attrs, CLS_BLOCO); return [tag + (cl.length ? ` class="${cl.join(' ')}"` : '') + estiloBloco(d)]; }
+  if (tag === 'li') return ['li' + estiloBloco({ 'text-align': d['text-align'] })];
+  if (tag === 'ul' || tag === 'ol') return [tag];
+  return [];
+}
+export function limpaDoc(s = '') {
+  const pilha = [], fecha = e => e.out.slice().reverse().map(x => `</${x.split(' ')[0]}>`).join('');
+  let r = String(lixo(String(s).slice(0, 200000))).replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>|([<>])/g, (m, sl, tag, attrs, lone) => {
+    if (lone) return lone === '<' ? '&lt;' : '&gt;';
+    tag = tag.toLowerCase();
+    if (tag === 'br') return sl ? '' : '<br>';
+    if (sl) {
+      let k = pilha.length - 1; while (k >= 0 && pilha[k].t !== tag) k--;
+      if (k < 0) return '';
+      let o = ''; while (pilha.length > k) o += fecha(pilha.pop());
+      return o;
+    }
+    if (VAZIAS.has(tag) || /\/\s*$/.test(attrs)) return '';
+    const out = pilha.length < 60 ? traduzDoc(tag, attrs) : [];
+    pilha.push({ t: tag, out });
+    return out.map(x => `<${x}>`).join('');
+  });
+  while (pilha.length) r += fecha(pilha.pop());
+  return r;
+}
 export const sorteia = a => a[crypto.getRandomValues(new Uint32Array(1))[0] % a.length];
 // Sorteio ponderado: peso(x) >= 0 para cada item; peso 0 nunca sai (salvo se todos forem 0: aí é sorteio simples)
 export function sorteiaPeso(a, peso) {

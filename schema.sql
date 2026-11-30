@@ -29,3 +29,7 @@ CREATE TABLE IF NOT EXISTS habilitacoes(id INTEGER PRIMARY KEY AUTOINCREMENT, pr
 CREATE INDEX IF NOT EXISTS ix_hab_perfil ON habilitacoes(perfil_id);
 CREATE TABLE IF NOT EXISTS inst_tentativas(login TEXT PRIMARY KEY, n INTEGER NOT NULL, desde TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+-- Editor de despachos: documentos formatados publicados nos autos e rascunhos do(a) relator(a)
+CREATE TABLE IF NOT EXISTS documentos(id INTEGER PRIMARY KEY AUTOINCREMENT, andamento_id INTEGER NOT NULL UNIQUE REFERENCES andamentos(id) ON DELETE CASCADE, processo_id INTEGER NOT NULL, tipo TEXT NOT NULL, estado TEXT NOT NULL, criado TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS rascunhos(processo_id INTEGER NOT NULL, ministro_id INTEGER NOT NULL, tipo TEXT NOT NULL DEFAULT 'despacho', dados TEXT NOT NULL, atualizado TEXT NOT NULL, PRIMARY KEY(processo_id, ministro_id, tipo));
+CREATE INDEX IF NOT EXISTS ix_doc_p ON documentos(processo_id);
