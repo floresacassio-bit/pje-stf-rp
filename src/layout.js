@@ -59,6 +59,11 @@ const LOGO = raw('<img src="/logo-pje.png" width="66" height="30" alt="" />');
 // Avatar padrão (pessoa sem foto), em tons do site
 export const AVATAR = raw('<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#e4ebdb"/><circle cx="20" cy="15.5" r="6.5" fill="#9fb18f"/><path d="M6.6 33.4C9 27.6 14 24.8 20 24.8s11 2.8 13.4 8.6A20 20 0 0 1 20 40a20 20 0 0 1-13.4-6.6z" fill="#9fb18f"/></svg>');
 const DISCORD = raw('<span class="dc" aria-hidden="true"></span>');
+// Ícones do painel de votação (como no PJe real): relatório (documento), voto (martelo) e anexo (clipe).
+// Os dois primeiros herdam a cor do texto (currentColor); o clipe é a imagem /clipe.png usada como máscara.
+export const ICO_RELATORIO = raw('<svg class="ic2" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 3.4V8h4.6z" fill="currentColor"/><path d="M8.6 12.2h6.8M8.6 16h6.8" stroke="currentColor" stroke-width="2.3"/></svg>');
+export const ICO_VOTO = raw('<svg class="ic2" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><g transform="rotate(45 15.5 8.5)"><rect x="11" y="5.7" width="9" height="5.6" rx=".6"/><rect x="9" y="4.3" width="3" height="8.4" rx="1.1"/><rect x="17.5" y="4.3" width="3" height="8.4" rx="1.1"/></g><path d="M14.2 10 5.6 18.6" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" fill="none"/></g></svg>');
+export const CLIPE = raw('<span class="cl" aria-hidden="true"></span>');
 export const tag = (t, c = 'o') => html`<span class="tg ${c}">${t}</span>`;
 const SIG = { publico: ['PÚBLICO', 'g'], segredo: ['SEGREDO DE JUSTIÇA', 'k'], absoluto: ['SIGILO ABSOLUTO', 'r'] };
 export const sigiloTag = s => tag(...(SIG[s] || SIG.segredo));

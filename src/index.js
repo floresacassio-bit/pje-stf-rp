@@ -32,12 +32,12 @@ const garanteArquivos = db => tabelasArq ||= db.batch([
 // Anexos de um envio: links https e arquivos já enviados por este usuário (titulo + url, vindos em pares)
 async function anexosDe(c, b) {
   const t = arr(b.anexo_titulo), u = arr(b.anexo_url), out = [];
-  if (u.some(x => /^arquivo:/.test(x))) await garanteArquivos(c.env.DB);
+  if (u.some(x => /^arquivo:/.test(x))) { await garanteArquivos(c.env.DB); await garanteSessoes(c.env.DB); }
   for (let i = 0; i < t.length && out.length < 20; i++) {
     const url = txt(u[i], 500), titulo = txt(t[i], 120);
     if (/^https?:\/\//i.test(url)) out.push([titulo || 'Link', url]);
     else if (/^arquivo:\d+$/.test(url) && !out.some(x => x[1] === url)) {
-      const f = await c.env.DB.prepare("SELECT nome FROM arquivos WHERE id=? AND dono=? AND completo=1 AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id)").bind(+url.slice(8), c.get('u').id).first();
+      const f = await c.env.DB.prepare("SELECT nome FROM arquivos WHERE id=? AND dono=? AND completo=1 AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM voto_anexos WHERE arquivo_id=arquivos.id)").bind(+url.slice(8), c.get('u').id).first();
       if (f) out.push([titulo || f.nome, url]);
     }
   }
@@ -344,8 +344,9 @@ app.post('/upload/iniciar', async c => {
   if (!nome || !(tam > 0)) return c.json({ erro: 'Arquivo inválido.' }, 400);
   if (tam > MAX_ARQ) return c.json({ erro: 'O arquivo excede o limite de 10 MB.' }, 413);
   if (BLOQ.test(nome)) return c.json({ erro: 'Este tipo de arquivo não é permitido.' }, 400);
-  // limpa envios abandonados (não anexados a nenhum andamento, com mais de 1 dia)
-  const corte = new Date(Date.now() - 864e5).toISOString(), sem = "criado<? AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id)";
+  // limpa envios abandonados (não anexados a nenhum andamento nem a nenhum voto, com mais de 1 dia)
+  await garanteSessoes(db);
+  const corte = new Date(Date.now() - 864e5).toISOString(), sem = "criado<? AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM voto_anexos WHERE arquivo_id=arquivos.id)";
   await db.batch([db.prepare(`DELETE FROM arquivo_partes WHERE arquivo_id IN (SELECT id FROM arquivos WHERE ${sem})`).bind(corte), db.prepare(`DELETE FROM arquivos WHERE ${sem}`).bind(corte)]);
   const r = await db.prepare('INSERT INTO arquivos(nome,mime,tamanho,dono,criado) VALUES(?,?,?,?,?)').bind(nome, mimeDe(nome), tam, u.id, agora()).run();
   return c.json({ id: r.meta.last_row_id, parte: PARTE });
@@ -370,16 +371,21 @@ app.post('/upload/:id/:n', async c => {
   await db.prepare('INSERT OR REPLACE INTO arquivo_partes(arquivo_id,n,dados) VALUES(?,?,?)').bind(id, n, dados).run();
   return c.json({ ok: true });
 });
-// Arquivo + processo ao qual pertence (para conferir sigilo)
+// Arquivo + processo ao qual pertence (para conferir sigilo). O arquivo pode estar numa movimentação
+// ou ser o voto formatado de um ministro numa sessão virtual (de_voto = 1).
 async function arquivoDoProcesso(c, id) {
   const db = c.env.DB; await garanteArquivos(db);
-  return db.prepare("SELECT f.nome AS arq_nome, f.mime, f.tamanho, a.titulo AS anexo_titulo, p.* FROM arquivos f JOIN anexos a ON a.url='arquivo:'||f.id JOIN andamentos d ON d.id=a.andamento_id JOIN processos p ON p.id=d.processo_id WHERE f.id=? AND f.completo=1").bind(id).first();
+  const r = await db.prepare("SELECT f.nome AS arq_nome, f.mime, f.tamanho, a.titulo AS anexo_titulo, 0 AS de_voto, p.* FROM arquivos f JOIN anexos a ON a.url='arquivo:'||f.id JOIN andamentos d ON d.id=a.andamento_id JOIN processos p ON p.id=d.processo_id WHERE f.id=? AND f.completo=1").bind(id).first();
+  if (r) return r;
+  await garanteSessoes(db);
+  return db.prepare("SELECT f.nome AS arq_nome, f.mime, f.tamanho, a.titulo AS anexo_titulo, 1 AS de_voto, p.* FROM arquivos f JOIN voto_anexos a ON a.arquivo_id=f.id JOIN pauta i ON i.id=a.pauta_id JOIN processos p ON p.id=i.processo_id WHERE f.id=? AND f.completo=1").bind(id).first();
 }
 app.get('/arquivo/:id', async c => {
   const u = c.get('u'), id = parseInt(c.req.param('id'), 10);
   const r = await arquivoDoProcesso(c, id);
   if (!r) return pagina(c, 'Arquivo não encontrado', 'Arquivo', html`<div class="cd">Arquivo não encontrado.</div>`, 404);
-  if (!podeVer(u, r)) return pagina(c, 'Acesso restrito', 'Arquivo', html`<div class="cd"><h2>Acesso restrito</h2><p>O conteúdo deste processo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a></div>`, 403);
+  // Voto em sessão virtual: mesma regra da tela do voto (partes, relatoria, presidência e administração, e também os demais ministros)
+  if (!(podeVer(u, r) || (r.de_voto && u && (u.ministro || u.admin)))) return pagina(c, 'Acesso restrito', 'Arquivo', html`<div class="cd"><h2>Acesso restrito</h2><p>O conteúdo deste processo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a></div>`, 403);
   const m = r.mime, pdf = m === 'application/pdf', n = nPartes(r.tamanho), db = c.env.DB;
   // O que o navegador sabe mostrar abre na hora; o resto é baixado.
   const inline = pdf || /^(image\/(jpeg|png|gif|webp)|text\/plain|audio\/|video\/)/.test(m);
@@ -516,7 +522,7 @@ app.get('/admin/log', async c => {
   return pagina(c, 'Log de auditoria', 'Log de auditoria', html`<div class="cd"><div class="sc"><table><tr><th>Data/hora</th><th>Administrador (ID)</th><th>Ação</th><th>Detalhes</th></tr>${logs.map((l, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${fmt(l.quando)}</td><td>${l.admin_id}</td><td>${l.acao}</td><td>${l.detalhes}</td></tr>`)}</table></div></div>`, 200, { sub: 'Registro interno das últimas 100 ações administrativas.' });
 });
 app.get('/admin/backup', async c => {
-  const db = c.env.DB, tabelas = ['perfis', 'ministros', 'processos', 'partes', 'andamentos', 'anexos', 'arquivos', 'logs', 'sessoes', 'pauta', 'votos', 'liberacoes'];
+  const db = c.env.DB, tabelas = ['perfis', 'ministros', 'processos', 'partes', 'andamentos', 'anexos', 'arquivos', 'logs', 'sessoes', 'pauta', 'votos', 'voto_anexos', 'liberacoes'];
   await garanteArquivos(db); await garanteSessoes(db);
   const res = await db.batch(tabelas.map(t => db.prepare('SELECT * FROM ' + t + ' ORDER BY id')));
   const dados = { sistema: 'PJe STF-RP', gerado_em: agora(), tabelas: Object.fromEntries(tabelas.map((t, i) => [t, res[i].results])) };

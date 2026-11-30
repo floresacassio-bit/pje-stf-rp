@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS pauta(id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id
 CREATE INDEX IF NOT EXISTS ix_pauta_s ON pauta(sessao_id, ordem);
 CREATE INDEX IF NOT EXISTS ix_pauta_p ON pauta(processo_id);
 CREATE TABLE IF NOT EXISTS votos(id INTEGER PRIMARY KEY AUTOINCREMENT, pauta_id INTEGER NOT NULL REFERENCES pauta(id) ON DELETE CASCADE, ministro_id INTEGER NOT NULL, tipo TEXT NOT NULL, acompanha_id INTEGER, texto TEXT, quando TEXT NOT NULL, UNIQUE(pauta_id, ministro_id));
+CREATE TABLE IF NOT EXISTS voto_anexos(id INTEGER PRIMARY KEY AUTOINCREMENT, pauta_id INTEGER NOT NULL REFERENCES pauta(id) ON DELETE CASCADE, ministro_id INTEGER NOT NULL, arquivo_id INTEGER NOT NULL, titulo TEXT NOT NULL, UNIQUE(pauta_id, ministro_id));
+CREATE INDEX IF NOT EXISTS ix_vanx_a ON voto_anexos(arquivo_id);
 CREATE TABLE IF NOT EXISTS liberacoes(id INTEGER PRIMARY KEY AUTOINCREMENT, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, tipo TEXT NOT NULL DEFAULT 'julgamento', status TEXT NOT NULL DEFAULT 'liberado', por_id INTEGER, quando TEXT NOT NULL, obs TEXT, encerrada_em TEXT);
 CREATE INDEX IF NOT EXISTS ix_lib_p ON liberacoes(processo_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_lib_ativa ON liberacoes(processo_id) WHERE status='liberado';

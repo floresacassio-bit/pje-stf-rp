@@ -126,6 +126,8 @@ async function envia(f, d) {
 }
 $$('[data-addfile]').forEach(btn => {
   btn.onclick = () => {
+    // data-uno: só um arquivo (ex.: o voto formatado); escolher de novo troca o anterior
+    if (btn.hasAttribute('data-uno')) $$('.arq', $(btn.dataset.addfile)).forEach(x => x.remove());
     const d = document.createElement('div'); d.className = 'lk arq'; d.dataset.estado = 'vazio';
     d.innerHTML = '<input name="anexo_titulo" placeholder="Título" aria-label="Título do arquivo"><input type="hidden" name="anexo_url"><span class="st">Nenhum arquivo escolhido</span><button type="button" class="bs sel">Escolher arquivo</button><button type="button" class="bl rm">Remover</button><input type="file" hidden>';
     const fi = $('input[type=file]', d);

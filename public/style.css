@@ -187,3 +187,36 @@ dl.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 14px;
 form[data-voto] .acoes{margin-top:0}
 .fo{display:inline-flex;align-items:center;cursor:pointer;margin:0 0 2px;min-height:36px;padding:0 10px}.fe{display:block;color:#a12622}
 @media(max-width:600px){.sv-h{flex-direction:column}dl.kv{gap:2px 10px;font-size:13px}}
+
+/* ===== Relatório, Voto e anexo (ícones no estilo do PJe, nas cores do site) ===== */
+.ic2{display:block;flex:none;width:22px;height:22px}
+/* Clipe: a própria imagem como máscara, para pegar a cor do texto */
+.cl{display:inline-block;flex:none;width:16px;height:16px;background:currentColor;-webkit-mask:url(/clipe.png) center/contain no-repeat;mask:url(/clipe.png) center/contain no-repeat}
+.rl-d{align-items:flex-start;gap:10px 14px}
+.rl-d details.dk{flex:0 0 auto;margin:0}
+.rl-d details.dk[open]{flex:1 1 100%}
+.dk>summary{gap:8px;min-height:44px;padding:0 14px 0 10px;box-sizing:border-box;width:max-content;max-width:100%;border:1px solid var(--linha);border-radius:6px;background:#fafcf8;color:var(--v);font-weight:700}
+.dk>summary:hover{background:var(--claro)}
+.dk[open]>summary{background:var(--claro);border-color:#b9c5b0}
+.dk>summary:focus-visible{outline:2px solid var(--v);outline-offset:2px}
+.dk.rel .ic2{color:var(--v)}
+.dk.vot .ic2{color:var(--v7)}
+.dk>.ct{margin-top:8px;padding:12px 16px;border:1px solid var(--linha);border-left:3px solid var(--v7);border-radius:4px;background:#fff;max-width:75ch}
+.dk>.ct>:last-child{margin-bottom:0}
+/* Selo "Anexo": distingue o voto formatado em arquivo do voto resumido em texto */
+.chip{display:inline-flex;align-items:center;gap:4px;padding:1px 9px 1px 7px;border-radius:10px;background:var(--claro);color:var(--v7);font-size:11px;font-weight:700;line-height:1.6;text-decoration:none;white-space:nowrap}
+a.chip:hover{background:#d5e2c8}
+.chip .cl{width:13px;height:13px}
+.ct .anx,.anx{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 0;padding:8px 12px;border:1px solid #cddac1;border-radius:4px;background:#f1f6ec;color:var(--v);font-size:13px}
+.anx .cl{color:var(--v7)}
+.anx a{font-weight:700;overflow-wrap:anywhere}
+a.cl-a{display:inline-flex;align-items:center;vertical-align:middle;margin-left:6px;padding:3px;border-radius:4px;color:var(--v7);text-decoration:none}
+a.cl-a:hover,a.cl-a:focus-visible{background:var(--claro)}
+/* Campo de anexar o voto formatado, nos formulários */
+.anx-f{margin:4px 0 14px;padding:12px 14px;border:1px dashed #9fb18f;border-radius:6px;background:#fafcf8}
+.anx-f .fl{display:flex;align-items:center;gap:6px;color:var(--v)}
+.anx-f .anx{margin:8px 0}
+.anx-f .lk{border-top:0;padding:6px 0 0}
+.anx-f .nt{margin:8px 0 0}
+.anx-f p{margin:0}
+.anx-f .op{padding:0 0 0 4px}
