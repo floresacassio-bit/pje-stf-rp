@@ -50,6 +50,15 @@ export function limpa(s = '') {
   return r;
 }
 export const sorteia = a => a[crypto.getRandomValues(new Uint32Array(1))[0] % a.length];
+// Sorteio ponderado: peso(x) >= 0 para cada item; peso 0 nunca sai (salvo se todos forem 0: aí é sorteio simples)
+export function sorteiaPeso(a, peso) {
+  if (!a.length) return null;
+  const w = a.map(x => Math.max(0, Number(peso(x)) || 0)), tot = w.reduce((s, x) => s + x, 0);
+  if (!(tot > 0)) return sorteia(a);
+  let r = crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 * tot;
+  for (let i = 0; i < a.length; i++) { if (r < w[i]) return a[i]; r -= w[i]; }
+  return a[w.map(x => x > 0).lastIndexOf(true)];
+}
 
 // Sessão assinada (HMAC), sem banco
 const enc = new TextEncoder();
@@ -67,4 +76,17 @@ export async function confere(tok, secret) {
     const o = JSON.parse(new TextDecoder().decode(unb64u(p)));
     return o.exp > Date.now() ? o : null;
   } catch { return null; }
+}
+
+// ---------- Senhas dos acessos institucionais (PBKDF2, sem Discord) ----------
+const ALF = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 símbolos, sem I, O, 0, 1
+export const canonSenha = s => String(s || '').replace(/[\s-]/g, '').toUpperCase().slice(0, 64);
+export const novoSalt = () => b64u(crypto.getRandomValues(new Uint8Array(16)));
+export const hashSenha = async (senha, salt) => b64u(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64u(salt), iterations: 100000 }, await crypto.subtle.importKey('raw', enc.encode(canonSenha(senha)), 'PBKDF2', false, ['deriveBits']), 256));
+export const iguais = (a, b) => { a = String(a); b = String(b); let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; };
+// 12 caracteres sorteados sem viés (224 = 7 × 32), exibidos como XXXX-XXXX-XXXX
+export function senhaAleatoria() {
+  const o = [];
+  while (o.length < 12) { const x = crypto.getRandomValues(new Uint8Array(1))[0]; if (x < 224) o.push(ALF[x % 32]); }
+  return o.join('').replace(/(.{4})(?=.)/g, '$1-');
 }

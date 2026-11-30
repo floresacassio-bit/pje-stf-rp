@@ -263,4 +263,13 @@ $$('[data-sub]').forEach(b => b.onclick = () => {
 });
 // Confirmação antes de enviar formulários marcados com data-confirma (ex.: excluir movimentação)
 $$('form[data-confirma]').forEach(f => f.addEventListener('submit', e => { if (!confirm(f.dataset.confirma)) e.preventDefault(); }));
+// Protocolo em nome de autoridade: ao trocar quem protocola, o polo ativo acompanha (PGR, AGU…), se o campo não foi editado à mão
+$$('select[data-autosel]').forEach(sel => {
+  const f = sel.closest('form'), a = f && $('input[name=autor]', f); if (!a) return;
+  let auto = a.value;
+  sel.addEventListener('change', () => {
+    const o = sel.selectedOptions[0], v = (o && o.dataset.autor) || '';
+    if (!a.value || a.value === auto) { a.value = v; auto = v; }
+  });
+});
 })();

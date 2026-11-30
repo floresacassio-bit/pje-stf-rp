@@ -72,7 +72,7 @@ export const MIN = n => n ? 'MIN. ' + n : '–';
 // Responsável por uma movimentação: guardado como "NOME|Função" (sem mudar o banco).
 export const RESP = (nome, funcao) => funcao ? nome + '|' + funcao : nome;
 export const respHtml = s => { const [n, f] = String(s || '').split('|'); return f ? html`${n}<br><small class="fn">${f}</small>` : html`${n}`; };
-export const FUNCOES = ['Ministro', 'Presidente do STF', 'Procurador-Geral da República', 'Advogado-Geral da União', 'Advogado', 'Autoridade', 'Parte'];
+export const FUNCOES = ['Ministro', 'Presidente do STF', 'Procurador-Geral da República', 'Advogado-Geral da União', 'Presidente do Conselho de Ministros', 'Presidente da República', 'Presidente da Assembleia', 'Governador', 'Advogado', 'Autoridade', 'Parte'];
 
 const IC = d => raw(`<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="${d}" stroke="#1c2a21" stroke-width="2" fill="none"/></svg>`);
 const AL = { justifyLeft: ['M3 5h14M3 9h9M3 13h14M3 17h9', 'Alinhar à esquerda'], justifyCenter: ['M3 5h14M6 9h8M3 13h14M6 17h8', 'Centralizar'], justifyRight: ['M3 5h14M8 9h9M3 13h14M8 17h9', 'Alinhar à direita'], justifyFull: ['M3 5h14M3 9h14M3 13h14M3 17h14', 'Justificar'] };
@@ -114,13 +114,13 @@ const ICONES = {
 export const ico = n => raw(`<svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n] || ''}</svg>`);
 
 // Perfil de quem está na sessão (para o cabeçalho)
-export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministro.presidente ? 'Presidente do STF' : 'Ministro(a)') : '', u.perfis.length ? 'Advogado(a)' : ''].filter(Boolean).join(' · ') || 'Usuário';
+export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministro.presidente ? 'Presidente do STF' : 'Ministro(a)') : '', u.perfis.length ? (u.perfis[0].funcao || 'Advogado(a)') : ''].filter(Boolean).join(' · ') || 'Usuário';
 
 // Itens do painel lateral, conforme o perfil. g = título de grupo; h = destino; n = contador.
 function itensMenu(u) {
   if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (u.admin) return [
-    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
+    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como PGR/AGU', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
     { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' },
     { g: 'Sistema' }, { t: 'Log de auditoria', i: 'lista', h: '/admin/log' }, { t: 'Exportar backup', i: 'baixar', h: '/admin/backup' },
   ];
@@ -140,7 +140,7 @@ export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
   const itens = itensMenu(u);
   const nav = itens.map(x => x.g ? html`<div class="sg">${x.g}</div>` : html`<a class="ni ${on(x.h) ? 'on' : ''}" href="${x.h}" title="${x.t}" ${on(x.h) ? raw('aria-current="page"') : ''}>${ico(x.i)}<span class="lb">${x.t}</span>${x.n ? html`<span class="nb" aria-label="${x.n} não lidas">${x.n > 99 ? '99+' : x.n}</span>` : ''}</a>`);
   const rodape = !u
-    ? html`<a class="ni" href="/login" title="Entrar">${DISCORD}<span class="lb">Entrar</span></a>`
+    ? html`<a class="ni" href="/login" title="Entrar">${DISCORD}<span class="lb">Entrar</span></a><a class="ni" href="/acesso" title="Acesso institucional (login e senha)">${ico('escudo')}<span class="lb">Acesso institucional</span></a>`
     : html`${u.teste ? html`<form method="post" action="/modo-teste/sair"><button class="ni" title="Sair do modo de teste">${ico('volta')}<span class="lb">Sair do modo de teste</span></button></form>` : ''}${u.ehAdmin && !u.admin && !u.teste ? html`<form method="post" action="/modo-admin/entrar"><button class="ni" title="Acesso administrativo">${ico('escudo')}<span class="lb">Acesso administrativo</span></button></form>` : ''}${u.admin ? html`<form method="post" action="/modo-admin/sair"><button class="ni" title="Voltar ao acesso comum">${ico('volta')}<span class="lb">Voltar ao acesso comum</span></button></form>` : ''}<a class="ni" href="/sair" title="Sair">${ico('sair')}<span class="lb">Sair</span></a>`;
   const oab = u && !u.admin ? (u.perfis.find(x => !x.npc && x.oab) || {}).oab : '';
   const chip = u ? html`<div class="usr"><span class="av">${AVATAR}</span><span class="un"><b>${u.nome}</b><small>${papel(u)}${oab ? ' · ' + oabTxt(oab) : ''}</small></span></div>` : html`<a class="ent" href="/login" title="Entrar com o Discord">${DISCORD}Entrar</a>`;

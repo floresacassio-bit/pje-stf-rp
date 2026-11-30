@@ -23,3 +23,9 @@ CREATE INDEX IF NOT EXISTS ix_vanx_a ON voto_anexos(arquivo_id);
 CREATE TABLE IF NOT EXISTS liberacoes(id INTEGER PRIMARY KEY AUTOINCREMENT, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, tipo TEXT NOT NULL DEFAULT 'julgamento', status TEXT NOT NULL DEFAULT 'liberado', por_id INTEGER, quando TEXT NOT NULL, obs TEXT, encerrada_em TEXT);
 CREATE INDEX IF NOT EXISTS ix_lib_p ON liberacoes(processo_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_lib_ativa ON liberacoes(processo_id) WHERE status='liberado';
+-- Acessos institucionais (login e senha, sem Discord), habilitações em processos, tentativas de login e configurações (pesos do sorteio)
+CREATE TABLE IF NOT EXISTS institucionais(perfil_id INTEGER PRIMARY KEY REFERENCES perfis(id) ON DELETE CASCADE, funcao TEXT NOT NULL, login TEXT UNIQUE, salt TEXT, hash TEXT, ver INTEGER NOT NULL DEFAULT 1, ativo INTEGER NOT NULL DEFAULT 1, criado TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS habilitacoes(id INTEGER PRIMARY KEY AUTOINCREMENT, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, perfil_id INTEGER NOT NULL REFERENCES perfis(id) ON DELETE CASCADE, quando TEXT NOT NULL, UNIQUE(processo_id, perfil_id));
+CREATE INDEX IF NOT EXISTS ix_hab_perfil ON habilitacoes(perfil_id);
+CREATE TABLE IF NOT EXISTS inst_tentativas(login TEXT PRIMARY KEY, n INTEGER NOT NULL, desde TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
