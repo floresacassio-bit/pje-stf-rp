@@ -73,6 +73,9 @@ export const MIN = n => n ? 'MIN. ' + n : '–';
 // Responsável por uma movimentação: guardado como "NOME|Função" (sem mudar o banco).
 // Data atual no RP (a página é atualizada por /relogio.js a cada poucos segundos)
 const relogioRP = () => { const r = dataRP(Date.now()); return html`<span class="rp" data-rp title="Data atual no RP (a cada 30 minutos reais passa uma data nova)"><small>Data no RP</small><b>${r ? fmtRP(r) : 'tempo parado'}</b></span>`; };
+// O PGR (ou a PGR) e qualquer integrante da cúpula do MPF: função "Procurador-Geral", "Procuradora-Geral", "Vice-Procurador-Geral",
+// "Subprocuradora-Geral", "Procuradoria-Geral da República" ou "PGR". Não é advogado: nunca entra na lista de advogados.
+export const ehPGR = f => /\b(sub|vice[- ]?)?procurador(?:a|ia)?[- ]geral\b|^\s*pgr\b/i.test(String(f || ''));
 export const RESP = (nome, funcao) => funcao ? nome + '|' + funcao : nome;
 // Gênero do(a) ministro(a), pelo primeiro nome (o cadastro não tem esse campo)
 export const generoMin = nome => /a$/i.test(String(nome || '').trim().split(/\s+/)[0]) ? 'f' : 'm';

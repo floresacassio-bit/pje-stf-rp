@@ -1,6 +1,6 @@
 import { html, raw, fmt, limpa, limpaDoc } from './util.js';
 import { dataRP } from '../public/tempo.js';
-import { pagina, MIN, NUM, RESP, generoMin, nomeClasse, polosDe } from './layout.js';
+import { pagina, MIN, NUM, RESP, generoMin, ehPGR as ehPGRf, nomeClasse, polosDe } from './layout.js';
 
 // ---------- Editor de despachos do(a) relator(a) ----------
 // O documento segue o padrão do STF: A4, margens 4 cm (esq.) e 2 cm, Palatino 13 pt, cabeçalho em versalete com
@@ -41,7 +41,7 @@ async function dadosProcesso(db, p) {
   const habs = (await db.prepare('SELECT x.*, i.funcao FROM habilitacoes h JOIN perfis x ON x.id=h.perfil_id LEFT JOIN institucionais i ON i.perfil_id=x.id WHERE h.processo_id=? ORDER BY h.id').bind(p.id).all()).results;
   return { partes, adv, habs };
 }
-const ehPGR = x => /procurador-geral da rep/i.test(x.funcao || '');
+const ehPGR = x => ehPGRf(x.funcao);
 
 // Cabeçalho padrão: relator, polo ativo, advogados, polo passivo, procuradorias (AGU…) e PGR por último
 function cabecalhoPadrao(p, d, relNome, genero) {
@@ -53,7 +53,7 @@ function cabecalhoPadrao(p, d, relNome, genero) {
   for (const x of todos) if (!x.funcao) L.push({ k: 'Adv.(a/s)', v: tc(x.nome) });
   if (pp) for (const n of nomes('requerido')) L.push({ k: siglaPolo(pp), v: n });
   for (const x of todos) if (x.funcao && !ehPGR(x) && x.funcao !== 'Advogado') L.push({ k: 'Proc.(a/s)(es)', v: tc(x.funcao) });
-  for (const x of todos) if (x.funcao && ehPGR(x) && !d.partes.some(q => /procurador-geral da rep/i.test(q.nome))) L.push({ k: 'Proc.(a/s)(es)', v: 'Procurador-Geral da República' });
+  for (const x of todos) if (x.funcao && ehPGR(x) && !d.partes.some(q => ehPGRf(q.nome))) L.push({ k: 'Proc.(a/s)(es)', v: 'Procurador-Geral da República' });
   return L;
 }
 const lista = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1];
