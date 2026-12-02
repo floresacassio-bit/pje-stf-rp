@@ -70,6 +70,11 @@ label{display:block;font-size:12px;font-weight:600;margin-bottom:10px}
 input,select,textarea{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;border:1px solid #8d9b83;border-radius:4px;font:inherit;background:#fff;min-height:44px}
 select{-webkit-appearance:none;appearance:none;padding-right:48px;cursor:pointer;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='M2 4.5l5 5 5-5' stroke='%231c2a21' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat right 18px center}
 .gr{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 16px}
+/* Partes na capa do processo: a coluna dos advogados ocupa o que o texto precisa (até 60%), para o nome não quebrar em duas linhas */
+.gr.pt{grid-template-columns:minmax(0,1fr) minmax(0,1fr) fit-content(60%)}
+@media(max-width:760px){.gr.pt{grid-template-columns:minmax(0,1fr)}}
+.nw{white-space:nowrap}
+@media(max-width:480px){.nw{white-space:normal}}
 .nt{font-size:12px;color:#445;margin:0 0 16px}
 .tbn{background:none;border:0;min-width:44px;min-height:44px;border-radius:4px;font:inherit;font-size:16px;color:#1c2a21;display:inline-flex;align-items:center;justify-content:center}
 .tbn.on{background:#d9e6cc}
