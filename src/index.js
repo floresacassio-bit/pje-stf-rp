@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { html, raw, fmt, limpa, sorteia, sorteiaPeso, assina, confere, hashSenha, novoSalt, senhaAleatoria, iguais, canonSenha } from './util.js';
+import { html, raw, fmt, fmtRp, limpa, sorteia, sorteiaPeso, assina, confere, hashSenha, novoSalt, senhaAleatoria, iguais, canonSenha } from './util.js';
 import { registraSessoes, garanteSessoes, fotosMap, fotoImg, votosPendentes, pautaDoProcesso, painelPauta, quantosAptos } from './sessoes.js';
 import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
-import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
+import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
 
 const app = new Hono();
 const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
@@ -12,6 +12,10 @@ const txt = (s, n = 300) => String(s || '').replace(/\|/g, '').trim().slice(0, n
 const up = (s, n = 120) => txt(s, n).toUpperCase();
 const isAdmin = (env, id) => (env.ADMIN_IDS || '').split(',').map(x => x.trim()).filter(Boolean).includes(id);
 const agora = () => new Date().toISOString();
+// Data de RP em destaque e, abaixo, a data/hora reais (só a real, se o RP estava parado)
+const quandoRp = iso => { const rp = fmtRp(iso); return rp ? html`<b>${rp}</b><br><small class="fn">${fmt(iso)}</small>` : html`${fmt(iso)}`; };
+// "DECISÃO MONOCRÁTICA" → "Decisão monocrática" (nome do documento no botão)
+const nomeDoc = t => { const x = String(t || 'Documento').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 const volta = (c, url, ok, erro) => c.redirect(url + (ok ? '?ok=' + encodeURIComponent(ok) : erro ? '?erro=' + encodeURIComponent(erro) : ''), 303);
 const falha = (c, msg) => pagina(c, 'Atenção', 'Aviso', html`<div class="cd"><h2>Não foi possível concluir</h2><p>${msg}</p><button class="bs" data-back>Voltar e corrigir</button></div>`, 400);
 const SITUACOES = ['Em andamento', 'Julgado', 'Arquivado', 'Suspenso'];
@@ -293,7 +297,7 @@ app.post('/cadastro', async c => {
 });
 
 // ---------- Pesquisa, início e notificações ----------
-const tabelaProc = rows => html`<div class="sc"><table><tr><th>Processo</th><th>Assunto</th><th>Relator(a)</th><th>Autuação</th><th>Situação</th></tr>${rows.map((p, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td><a href="/processo/${p.numero}"><b>${p.classe} ${NUM(p.numero)}</b></a></td><td>${p.sigilo === 'publico' ? p.assunto : 'Conteúdo restrito'}</td><td>${MIN(p.relator)}</td><td>${fmt(p.autuado_em)}</td><td>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}</td></tr>`)}</table></div>`;
+const tabelaProc = rows => html`<div class="sc"><table><tr><th>Processo</th><th>Assunto</th><th>Relator(a)</th><th>Autuação</th><th>Situação</th></tr>${rows.map((p, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td><a href="/processo/${p.numero}"><b>${p.classe} ${NUM(p.numero)}</b></a></td><td>${p.sigilo === 'publico' ? p.assunto : 'Conteúdo restrito'}</td><td>${MIN(p.relator)}</td><td>${quandoRp(p.autuado_em)}</td><td>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}</td></tr>`)}</table></div>`;
 async function pesquisa(c) {
   const tipo = c.req.query('tipo') || 'classe_numero', classe = c.req.query('classe') || '', q = txt(c.req.query('q'), 100);
   const w = [], b = [];
@@ -348,7 +352,7 @@ app.get('/processo/:n', async c => {
   if (!p) return pagina(c, 'Processo não encontrado', 'Processo', html`<div class="cd">Processo não encontrado.</div>`, 404);
   const ver = podeVer(u, p), titulo = `${p.classe} ${NUM(p.numero)}`;
   let lib0 = null;
-  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${fmt(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
+  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${fmtRp(p.autuado_em) || fmt(p.autuado_em)}${fmtRp(p.autuado_em) ? html` <small class="fn">(${fmt(p.autuado_em)})</small>` : ''}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
   const OPC = { h1: '', crumb: 'Processo ' + titulo };
   if (!ver) return pagina(c, titulo, 'Processo', html`${topo()}<div class="cd"><h2>Processo em ${p.sigilo === 'absoluto' ? 'sigilo absoluto' : 'segredo de justiça'}</h2><p>O conteúdo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p></div>`, 200, OPC);
   const partes = (await db.prepare('SELECT * FROM partes WHERE processo_id=? ORDER BY id').bind(p.id).all()).results;
@@ -364,7 +368,7 @@ app.get('/processo/:n', async c => {
   const eAdm = !!(u && u.admin), vazio = raw('<td></td>');
   const linhas = ands.map((a, i) => {
     const ax = anx.filter(x => x.andamento_id === a.id);
-    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${ax.length ? html`<button type="button" class="tgl" data-sub="${a.id}" aria-expanded="true" aria-label="Mostrar ou ocultar os arquivos da movimentação ${a.seq}"></button>` : ''}${a.seq}</td><td>${fmt(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${docs.has(a.id) ? html`<div style="margin-top:6px"><a class="bs" href="/processo/${p.numero}/documento/${a.seq}">Abrir documento formatado</a></div>` : a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${respHtml(a.responsavel)}</td>${eAdm ? html`<td class="ac"><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${ax.map((x, j) => html`<tr class="sub" data-m="${a.id}"><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
+    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${ax.length ? html`<button type="button" class="tgl" data-sub="${a.id}" aria-expanded="true" aria-label="Mostrar ou ocultar os arquivos da movimentação ${a.seq}"></button>` : ''}${a.seq}</td><td>${quandoRp(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${docs.has(a.id) ? html`<div style="margin-top:6px"><a class="bs bdoc" href="/processo/${p.numero}/documento/${a.seq}">${ico('arq')}<span>${nomeDoc(a.titulo)}</span></a></div>` : a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}</td><td>${respHtml(a.responsavel, p.relator)}</td>${eAdm ? html`<td class="ac"><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${ax.map((x, j) => html`<tr class="sub" data-m="${a.id}"><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
   });
   // Ferramentas por perfil
   const eRel = u && u.ministro && (u.ministro.id === p.relator_id);
@@ -414,7 +418,7 @@ app.post('/processo/:n/movimentar', async c => {
     if (!aut && nomeAtor && !funcao) return falha(c, 'Informe a função de quem atua (ex.: Procurador-Geral da República, Advogado, Ministro).');
     resp = aut ? RESP(aut.nome, aut.funcao || 'Advogado') : nomeAtor ? RESP(nomeAtor, funcao) : 'SISTEMA PJe';
   }
-  else if (eRel) { const sel = txt(b.titulo_sel, 80); titulo = sel === 'OUTRO' ? livre : sel; resp = RESP(MIN(u.ministro.nome), u.ministro.presidente ? 'Presidente do STF' : 'Ministro'); }
+  else if (eRel) { const sel = txt(b.titulo_sel, 80); titulo = sel === 'OUTRO' ? livre : sel; resp = RESP(MIN(u.ministro.nome), funcaoMin(u.ministro, p.relator_id)); }
   else if (perfil) { titulo = livre || 'PETIÇÃO'; resp = RESP(perfil.nome, perfil.funcao || 'Advogado'); }
   else return c.text('Acesso negado.', 403);
   if (!titulo) return falha(c, 'Informe o título da movimentação.');

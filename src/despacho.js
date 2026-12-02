@@ -1,5 +1,6 @@
 import { html, raw, fmt, limpa, limpaDoc } from './util.js';
-import { pagina, MIN, NUM, RESP, nomeClasse, polosDe } from './layout.js';
+import { dataRP } from '../public/tempo.js';
+import { pagina, MIN, NUM, RESP, generoMin, nomeClasse, polosDe } from './layout.js';
 
 // ---------- Editor de despachos do(a) relator(a) ----------
 // O documento segue o padrão do STF: A4, margens 4 cm (esq.) e 2 cm, Palatino 13 pt, cabeçalho em versalete com
@@ -9,7 +10,8 @@ import { pagina, MIN, NUM, RESP, nomeClasse, polosDe } from './layout.js';
 
 export const TIPOS = ['DESPACHO', 'DECISÃO MONOCRÁTICA', 'DECISÃO LIMINAR', 'EXTINÇÃO SEM RESOLUÇÃO DO MÉRITO', 'OUTRO'];
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-export const hojeIso = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+// Data de hoje no RP (tabela de tempo); se o tempo do RP estiver parado, a data real
+export const hojeIso = () => { const r = dataRP(Date.now()), z = n => String(n).padStart(2, '0'); return r ? `${r.ano}-${z(r.mes)}-${z(r.dia)}` : new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); };
 export const dataExtenso = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return ''; const d = +m[3]; return `${d === 1 ? '1º' : d} de ${MESES[+m[2] - 1] || ''} de ${m[1]}`; };
 
 // Nomes digitados em CAIXA ALTA viram "Nome Próprio" (o versalete do cabeçalho depende das iniciais maiúsculas)
@@ -212,7 +214,7 @@ ${barra(dados)}
     if (!String(est.corpo).replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()) return c.json({ erro: 'O documento está sem texto.' }, 400);
     await garanteDocs(db);
     const relNome = p.relator || '';
-    const resp = RESP(MIN(relNome), (u.ministro && u.ministro.presidente) || (!u.ministro && p.rel_pres) ? 'Presidente do STF' : 'Ministro');
+    const resp = RESP(MIN(relNome), generoMin(relNome) === 'f' ? 'Relatora' : 'Relator');   // quem despacha no próprio processo é o relator
     const id = (await mov(db, p.id, titulo, null, resp, limpa(est.corpo)).run()).meta.last_row_id;
     await db.batch([
       db.prepare('INSERT INTO documentos(andamento_id,processo_id,tipo,estado,criado) VALUES(?,?,?,?,?)').bind(id, p.id, titulo, JSON.stringify(est), new Date().toISOString()),

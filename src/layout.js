@@ -1,4 +1,5 @@
 import { html, raw, limpa } from './util.js';
+import { dataRP, fmtRP } from '../public/tempo.js';
 
 // Classes processuais com a nomenclatura dos polos de cada uma.
 // [sigla, nome completo, polo ativo, polo passivo]. Polo vazio = a classe não tem esse polo.
@@ -70,8 +71,19 @@ export const sigiloTag = s => tag(...(SIG[s] || SIG.segredo));
 export const MIN = n => n ? 'MIN. ' + n : '–';
 
 // Responsável por uma movimentação: guardado como "NOME|Função" (sem mudar o banco).
+// Data atual no RP (a página é atualizada por /relogio.js a cada poucos segundos)
+const relogioRP = () => { const r = dataRP(Date.now()); return html`<span class="rp" data-rp title="Data atual no RP (a cada 30 minutos reais passa uma data nova)"><small>Data no RP</small><b>${r ? fmtRP(r) : 'tempo parado'}</b></span>`; };
 export const RESP = (nome, funcao) => funcao ? nome + '|' + funcao : nome;
-export const respHtml = s => { const [n, f] = String(s || '').split('|'); return f ? html`${n}<br><small class="fn">${f}</small>` : html`${n}`; };
+// Gênero do(a) ministro(a), pelo primeiro nome (o cadastro não tem esse campo)
+export const generoMin = nome => /a$/i.test(String(nome || '').trim().split(/\s+/)[0]) ? 'f' : 'm';
+// Função de um ministro ao movimentar um processo: Relator(a) no próprio caso; Presidente do STF só em caso de outro relator
+export const funcaoMin = (m, relatorId) => m.id === relatorId ? (generoMin(m.nome) === 'f' ? 'Relatora' : 'Relator') : m.presidente ? 'Presidente do STF' : 'Ministro';
+// Responsável da movimentação. Se for o relator do processo, mostra Relator(a) (vale também para movimentações antigas)
+export const respHtml = (s, relNome) => {
+  let [n, f] = String(s || '').split('|');
+  if (f && relNome && n === MIN(relNome) && (f === 'Presidente do STF' || f === 'Ministro')) f = generoMin(relNome) === 'f' ? 'Relatora' : 'Relator';
+  return f ? html`${n}<br><small class="fn">${f}</small>` : html`${n}`;
+};
 export const FUNCOES = ['Ministro', 'Presidente do STF', 'Procurador-Geral da República', 'Advogado-Geral da União', 'Presidente do Conselho de Ministros', 'Presidente da República', 'Presidente da Assembleia', 'Governador', 'Advogado', 'Autoridade', 'Parte'];
 
 const IC = d => raw(`<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="${d}" stroke="#1c2a21" stroke-width="2" fill="none"/></svg>`);
@@ -102,6 +114,7 @@ const ICONES = {
   usuarios: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
   escudo: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
   painel: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  arq: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   baixar: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/>',
   sair: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
@@ -148,6 +161,6 @@ export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
   const flash = ok ? html`<div class="msg" role="status">${ok.slice(0, 200)}</div>` : er ? html`<div class="msg er" role="alert">${er.slice(0, 200)}</div>` : '';
   const h1 = opc.h1 === undefined ? sub : opc.h1;
   const cab = html`<div class="ph0"><div class="cr">${sub === 'Início' ? 'Início' : html`<a href="/">${u ? 'Início' : 'PJe'}</a> › ${opc.crumb || sub}`}</div>${h1 ? html`<h1>${h1}</h1>` : ''}${opc.sub ? html`<p class="sb">${opc.sub}</p>` : ''}</div>`;
-  const pg = html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PJe – ${titulo}</title><link rel="icon" type="image/png" href="/favicon.png"><link rel="stylesheet" href="/style.css">${(opc.css || []).map(h => html`<link rel="stylesheet" href="${h}">`)}</head><body><a class="skip" href="#cj">Ir para o conteúdo</a><header class="top"><button type="button" class="mb" data-menu aria-label="Menu" aria-expanded="true" aria-controls="side" title="Menu">${ico('lado')}</button><a class="brand" href="/" aria-label="Início">${LOGO}<span><b>PJe – Processo Judicial Eletrônico</b><small>Supremo Tribunal Federal</small></span></a><span class="sp"></span>${chip}</header><div class="shell"><div class="ov" data-ov hidden></div><nav class="side" id="side" aria-label="Menu principal">${u && u.admin ? html`<div class="modo">MODO ADMINISTRATIVO</div>` : u && u.teste ? html`<div class="modo">MODO DE TESTE</div>` : ''}<div class="itens">${nav}</div><div class="rod">${rodape}</div></nav><main class="main" id="cj">${cab}<div class="pg${opc.wide ? ' wide' : ''}">${u && u.teste ? html`<div class="tst" role="status"><span>Modo de teste: você está vendo o site como <b>${u.teste.nome}</b> (${u.teste.tipo === 'min' ? 'ministro' : 'advogado'}). Nada do que fizer aqui é real: tudo é apagado quando você sair.</span><form method="post" action="/modo-teste/sair"><button class="bs">Sair e apagar tudo</button></form></div>` : ''}${flash}${corpo}</div></main></div><script src="/app.js" defer></script>${(opc.js || []).map(h => html`<script src="${h}" defer></script>`)}</body></html>`;
+  const pg = html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PJe – ${titulo}</title><link rel="icon" type="image/png" href="/favicon.png"><link rel="stylesheet" href="/style.css">${(opc.css || []).map(h => html`<link rel="stylesheet" href="${h}">`)}</head><body><a class="skip" href="#cj">Ir para o conteúdo</a><header class="top"><button type="button" class="mb" data-menu aria-label="Menu" aria-expanded="true" aria-controls="side" title="Menu">${ico('lado')}</button><a class="brand" href="/" aria-label="Início">${LOGO}<span><b>PJe – Processo Judicial Eletrônico</b><small>Supremo Tribunal Federal</small></span></a><span class="sp"></span>${relogioRP()}${chip}</header><div class="shell"><div class="ov" data-ov hidden></div><nav class="side" id="side" aria-label="Menu principal">${u && u.admin ? html`<div class="modo">MODO ADMINISTRATIVO</div>` : u && u.teste ? html`<div class="modo">MODO DE TESTE</div>` : ''}<div class="itens">${nav}</div><div class="rod">${rodape}</div></nav><main class="main" id="cj">${cab}<div class="pg${opc.wide ? ' wide' : ''}">${u && u.teste ? html`<div class="tst" role="status"><span>Modo de teste: você está vendo o site como <b>${u.teste.nome}</b> (${u.teste.tipo === 'min' ? 'ministro' : 'advogado'}). Nada do que fizer aqui é real: tudo é apagado quando você sair.</span><form method="post" action="/modo-teste/sair"><button class="bs">Sair e apagar tudo</button></form></div>` : ''}${flash}${corpo}</div></main></div><script src="/app.js" defer></script><script type="module" src="/relogio.js"></script>${(opc.js || []).map(h => html`<script src="${h}" defer></script>`)}</body></html>`;
   return c.html(pg.s, status);
 }
