@@ -1,5 +1,5 @@
 import { html, raw, fmt, limpa } from './util.js';
-import { pagina, tag, rte, MIN, NUM, RESP, ico, AVATAR, ICO_RELATORIO, ICO_VOTO, CLIPE } from './layout.js';
+import { pagina, tag, rte, MIN, NUM, RESP, funcaoMin, ico, AVATAR, ICO_RELATORIO, ICO_VOTO, CLIPE } from './layout.js';
 
 // ---------- Sessões virtuais: pauta, votos e placar ----------
 // Quem pauta é a presidência (ou a administração). O relator publica a proposta de voto;
@@ -226,7 +226,7 @@ export function registraSessoes(app, d) {
   });
 
   // ----- liberação pelo relator -----
-  const atorRel = rel => RESP(MIN(rel.nome), rel.presidente ? 'Presidente do STF' : 'Ministro');
+  const atorRel = rel => RESP(MIN(rel.nome), funcaoMin(rel, rel.id));   // o relator, no próprio processo
   const carregaProc = async (c, n) => {
     const db = c.env.DB; await garanteSessoes(db);
     const p = await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first();

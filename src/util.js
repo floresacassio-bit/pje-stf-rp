@@ -4,6 +4,9 @@ export const raw = s => new Raw(s);
 const MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(esc).join('') : v == null ? '' : String(v).replace(/[&<>"']/g, c => MAP[c]);
 export const html = (s, ...v) => new Raw(s.reduce((a, x, i) => a + x + (i < v.length ? esc(v[i]) : ''), ''));
+import { dataRP, fmtRP } from '../public/tempo.js';
+// Data de RP (dd/mm/aaaa) de um instante real; vazio se o tempo do RP não corria naquele dia
+export const fmtRp = iso => iso ? fmtRP(dataRP(Date.parse(iso))) : '';
 export const fmt = iso => iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '';
 
 // Limpeza do texto formatado: só tags simples são mantidas.
