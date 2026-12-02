@@ -238,3 +238,6 @@ a.cl-a:hover,a.cl-a:focus-visible{background:var(--claro)}
 
 /* Função do responsável, abaixo do nome na movimentação */
 .fn.fr{font-size:13px;font-weight:700;color:#3e4a38}
+
+/* Data de RP + hora na mesma linha */
+.qrp{white-space:nowrap;font-size:12.5px}
