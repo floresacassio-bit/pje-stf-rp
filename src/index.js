@@ -13,7 +13,7 @@ const up = (s, n = 120) => txt(s, n).toUpperCase();
 const isAdmin = (env, id) => (env.ADMIN_IDS || '').split(',').map(x => x.trim()).filter(Boolean).includes(id);
 const agora = () => new Date().toISOString();
 // Data de RP com a hora e o minuto reais ("24/05/2004, 14:14"); o dia real fica na dica ao passar o mouse
-const quandoRp = iso => fmtRp(iso) ? html`<span title="Dia real: ${fmtDiaReal(iso)}">${fmtRpHora(iso)}</span>` : html`${fmt(iso)}`;
+const quandoRp = iso => fmtRp(iso) ? html`<span title="Off-RP: ${fmtDiaReal(iso)}">${fmtRpHora(iso)}</span>` : html`${fmt(iso)}`;
 // "DECISÃO MONOCRÁTICA" → "Decisão monocrática" (nome do documento no botão)
 const nomeDoc = t => { const x = String(t || 'Documento').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 const volta = (c, url, ok, erro) => c.redirect(url + (ok ? '?ok=' + encodeURIComponent(ok) : erro ? '?erro=' + encodeURIComponent(erro) : ''), 303);

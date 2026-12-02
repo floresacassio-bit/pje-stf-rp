@@ -12,7 +12,7 @@ export const fmtRpHora = iso => {
   const rp = iso ? fmtRP(dataRP(Date.parse(iso))) : '';
   return rp ? rp + ', ' + new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : fmt(iso);
 };
-// Dia real (dd/mm/aaaa) do mesmo instante
+// Dia off-RP (real, dd/mm/aaaa) do mesmo instante
 export const fmtDiaReal = iso => iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '';
 export const fmtRp = iso => iso ? fmtRP(dataRP(Date.parse(iso))) : '';
 export const fmt = iso => iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '';
