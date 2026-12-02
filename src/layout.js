@@ -82,7 +82,7 @@ export const funcaoMin = (m, relatorId) => m.id === relatorId ? (generoMin(m.nom
 export const respHtml = (s, relNome) => {
   let [n, f] = String(s || '').split('|');
   if (f && relNome && n === MIN(relNome) && (f === 'Presidente do STF' || f === 'Ministro')) f = generoMin(relNome) === 'f' ? 'Relatora' : 'Relator';
-  return f ? html`${n}<br><small class="fn">${f}</small>` : html`${n}`;
+  return f ? html`${n}<br><small class="fn fr">${f}</small>` : html`${n}`;
 };
 export const FUNCOES = ['Ministro', 'Presidente do STF', 'Procurador-Geral da República', 'Advogado-Geral da União', 'Presidente do Conselho de Ministros', 'Presidente da República', 'Presidente da Assembleia', 'Governador', 'Advogado', 'Autoridade', 'Parte'];
 
