@@ -6,6 +6,14 @@ export const esc = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(esc).j
 export const html = (s, ...v) => new Raw(s.reduce((a, x, i) => a + x + (i < v.length ? esc(v[i]) : ''), ''));
 import { dataRP, fmtRP } from '../public/tempo.js';
 // Data de RP (dd/mm/aaaa) de um instante real; vazio se o tempo do RP não corria naquele dia
+// Data de RP + hora real ("24/05/2004, 14:14"): só o dia segue o tempo do RP; hora e minuto são os reais.
+// Se o RP não corria naquele dia (pausa), devolve a data e a hora reais.
+export const fmtRpHora = iso => {
+  const rp = iso ? fmtRP(dataRP(Date.parse(iso))) : '';
+  return rp ? rp + ', ' + new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : fmt(iso);
+};
+// Dia real (dd/mm/aaaa) do mesmo instante
+export const fmtDiaReal = iso => iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '';
 export const fmtRp = iso => iso ? fmtRP(dataRP(Date.parse(iso))) : '';
 export const fmt = iso => iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '';
 

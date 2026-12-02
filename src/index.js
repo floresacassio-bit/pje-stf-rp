@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { html, raw, fmt, fmtRp, limpa, sorteia, sorteiaPeso, assina, confere, hashSenha, novoSalt, senhaAleatoria, iguais, canonSenha } from './util.js';
+import { html, raw, fmt, fmtRp, fmtRpHora, fmtDiaReal, limpa, sorteia, sorteiaPeso, assina, confere, hashSenha, novoSalt, senhaAleatoria, iguais, canonSenha } from './util.js';
 import { registraSessoes, garanteSessoes, fotosMap, fotoImg, votosPendentes, pautaDoProcesso, painelPauta, quantosAptos } from './sessoes.js';
 import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
@@ -12,8 +12,8 @@ const txt = (s, n = 300) => String(s || '').replace(/\|/g, '').trim().slice(0, n
 const up = (s, n = 120) => txt(s, n).toUpperCase();
 const isAdmin = (env, id) => (env.ADMIN_IDS || '').split(',').map(x => x.trim()).filter(Boolean).includes(id);
 const agora = () => new Date().toISOString();
-// Data de RP em destaque e, abaixo, a data/hora reais (só a real, se o RP estava parado)
-const quandoRp = iso => { const rp = fmtRp(iso); return rp ? html`<b>${rp}</b><br><small class="fn">${fmt(iso)}</small>` : html`${fmt(iso)}`; };
+// Data de RP com a hora e o minuto reais ("24/05/2004, 14:14"); o dia real fica na dica ao passar o mouse
+const quandoRp = iso => fmtRp(iso) ? html`<span title="Dia real: ${fmtDiaReal(iso)}">${fmtRpHora(iso)}</span>` : html`${fmt(iso)}`;
 // "DECISÃO MONOCRÁTICA" → "Decisão monocrática" (nome do documento no botão)
 const nomeDoc = t => { const x = String(t || 'Documento').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 const volta = (c, url, ok, erro) => c.redirect(url + (ok ? '?ok=' + encodeURIComponent(ok) : erro ? '?erro=' + encodeURIComponent(erro) : ''), 303);
@@ -352,7 +352,7 @@ app.get('/processo/:n', async c => {
   if (!p) return pagina(c, 'Processo não encontrado', 'Processo', html`<div class="cd">Processo não encontrado.</div>`, 404);
   const ver = podeVer(u, p), titulo = `${p.classe} ${NUM(p.numero)}`;
   let lib0 = null;
-  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${fmtRp(p.autuado_em) || fmt(p.autuado_em)}${fmtRp(p.autuado_em) ? html` <small class="fn">(${fmt(p.autuado_em)})</small>` : ''}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
+  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${quandoRp(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
   const OPC = { h1: '', crumb: 'Processo ' + titulo };
   if (!ver) return pagina(c, titulo, 'Processo', html`${topo()}<div class="cd"><h2>Processo em ${p.sigilo === 'absoluto' ? 'sigilo absoluto' : 'segredo de justiça'}</h2><p>O conteúdo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p></div>`, 200, OPC);
   const partes = (await db.prepare('SELECT * FROM partes WHERE processo_id=? ORDER BY id').bind(p.id).all()).results;
