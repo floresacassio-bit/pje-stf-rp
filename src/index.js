@@ -4,7 +4,7 @@ import { html, raw, fmt, fmtRp, fmtRpHora, fmtDiaReal, limpa, sorteia, sorteiaPe
 import { registraSessoes, garanteSessoes, fotosMap, fotoImg, votosPendentes, pautaDoProcesso, painelPauta, quantosAptos } from './sessoes.js';
 import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
-import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
+import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, ehPGR, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
 
 const app = new Hono();
 const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
@@ -364,7 +364,7 @@ app.get('/processo/:n', async c => {
   const anx = (await db.prepare("SELECT x.* FROM anexos x WHERE x.andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?) ORDER BY x.id").bind(p.id).all()).results;
   const docs = await processosComDoc(db, p.id);
   const rot = rotulosDe(p.classe);
-  const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${[adv, ...habs].filter(x => x && !/procurador-geral da rep/i.test(x.funcao || '')).map(x => x.funcao ? x.funcao.toUpperCase() + ' – ' + x.nome : x.nome + (x.oab ? ' (' + oabTxt(x.oab) + ')' : '')).join(' / ') || '–'}</b></div></div>`;
+  const partesHtml = html`<div class="gr" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${[adv, ...habs].filter(x => x && !ehPGR(x.funcao)).map(x => x.funcao ? x.funcao.toUpperCase() + ' – ' + x.nome : x.nome + (x.oab ? ' (' + oabTxt(x.oab) + ')' : '')).join(' / ') || '–'}</b></div></div>`;
   const eAdm = !!(u && u.admin), vazio = raw('<td></td>');
   const linhas = ands.map((a, i) => {
     const ax = anx.filter(x => x.andamento_id === a.id);
@@ -639,7 +639,7 @@ app.get('/admin/protocolar', async c => {
   const db = c.env.DB;
   const perfis = (await db.prepare(PERFIL_SQL + ' WHERE i.perfil_id IS NOT NULL OR p.npc=1 ORDER BY i.funcao IS NULL, i.funcao, p.nome').all()).results;
   if (!perfis.some(x => x.funcao)) return pagina(c, 'Protocolar como autoridade', 'Protocolar como autoridade', html`<div class="cd"><h2>Nenhuma autoridade cadastrada</h2><p>Para protocolar em nome do Procurador-Geral da República (ou da AGU, do chefe do governo etc.), cadastre antes a autoridade. Não é preciso criar login: ela pode ser usada só por este painel.</p><a class="btn" href="/admin/autoridades?funcao=${encodeURIComponent('Procurador-Geral da República')}">Cadastrar o PGR</a></div>`);
-  const pgr = x => /procurador-geral/i.test(x.funcao || '') ? 0 : 1;
+  const pgr = x => ehPGR(x.funcao) ? 0 : 1;
   perfis.sort((a, b) => pgr(a) - pgr(b));
   return pagina(c, 'Protocolar como autoridade', 'Protocolar como autoridade', html`<div class="cd"><p class="nt" style="margin:0">Escolha em nome de quem a ação será protocolada. O processo é autuado, distribuído por sorteio e fica visível para essa autoridade, caso ela tenha login. A ação fica registrada no log de auditoria com a sua identidade. <a href="/admin/autoridades">Gerenciar autoridades e logins</a>.</p></div>${formProtocolo({ action: '/admin/protocolar', perfis, rotulo: 'Protocolar como', autor: (perfis[0].funcao || '').toUpperCase() })}`, 200, { sub: 'Protocole ações em nome do PGR, da AGU, do Presidente da República, do chefe do governo ou de qualquer advogado temporário.' });
 });
