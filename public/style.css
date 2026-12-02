@@ -235,3 +235,6 @@ a.cl-a:hover,a.cl-a:focus-visible{background:var(--claro)}
 .top .rp small{font-size:10px;opacity:.85;text-transform:uppercase;letter-spacing:.04em}
 .top .rp b{font-size:14px}
 @media (max-width:600px){.top .rp{margin-right:6px;padding:2px 6px}.top .rp small{display:none}.top .rp b{font-size:12px}}
+
+/* Função do responsável, abaixo do nome na movimentação */
+.fn.fr{font-size:13px;font-weight:700;color:#3e4a38}
