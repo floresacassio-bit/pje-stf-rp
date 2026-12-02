@@ -226,8 +226,8 @@ a.cl-a:hover,a.cl-a:focus-visible{background:var(--claro)}
 .pt details.dk>.ct{max-width:none}
 
 /* Botão do documento formatado: ícone + nome da movimentação */
-.bdoc{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 12px;border:1px solid #2f6aa8;border-radius:6px;background:#fff;color:#1a4f9c;font-size:13px;font-weight:600;text-decoration:none}
-.bdoc:hover,.bdoc:focus-visible{background:#eaf2fb}
+.bdoc{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 12px;border:1px solid var(--v);border-radius:6px;background:#fff;color:var(--v);font-size:13px;font-weight:600;text-decoration:none}
+.bdoc:hover,.bdoc:focus-visible{background:var(--claro)}
 .bdoc .ic{width:18px;height:18px;flex:none}
 
 /* Data atual no RP, no cabeçalho */
