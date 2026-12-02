@@ -116,10 +116,6 @@ td.ac{padding-top:0;padding-bottom:0}
 tr.sub td{background:#f8faf5;border-top:1px dashed #e3e8dc;padding-top:7px;padding-bottom:7px}
 tr.sub td.sq{padding-left:42px;color:var(--mudo)}
 tr.sub td a{font-weight:600}
-.tgl{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:-6px 6px -6px -8px;padding:0;background:none;border:0;cursor:pointer;vertical-align:middle}
-.tgl::before{content:'\2013';display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;border:1px solid #6a7a6e;border-radius:2px;background:#fff;color:#2c4d1a;font:700 12px/1 Arial,sans-serif}
-.tgl[aria-expanded=false]::before{content:'+'}
-.tgl:focus-visible{outline:2px solid var(--v);outline-offset:-2px;border-radius:4px}
 
 /* ===== Cartões, tabelas e painéis ===== */
 .cd{background:#fff;border:1px solid var(--linha);border-radius:6px;padding:20px;margin-bottom:20px}
@@ -241,3 +237,10 @@ a.cl-a:hover,a.cl-a:focus-visible{background:var(--claro)}
 
 /* Data de RP + hora na mesma linha */
 .qrp{white-space:nowrap;font-size:12.5px}
+
+/* Anexos da movimentação: botão "Ver anexo(s)" abaixo do conteúdo (mesmo visual do "Ver conteúdo") */
+.vanx-w{margin-top:2px}
+.vanx{display:flex;align-items:center;gap:6px;min-height:32px;padding:0;background:none;border:0;color:#2c4d1a;font-family:inherit;font-size:inherit;font-weight:600;cursor:pointer}
+.vanx::before{content:'+';display:inline-flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;box-sizing:border-box;border:1px solid #6a7a6e;border-radius:2px;background:#fff;color:#2c4d1a;font:700 12px/1 Arial,sans-serif}
+.vanx[aria-expanded=true]::before{content:'\2013'}
+.vanx:focus-visible{outline:2px solid var(--v);outline-offset:2px;border-radius:4px}
