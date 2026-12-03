@@ -9,6 +9,7 @@ if (!raiz) return;
 const folha = $('[data-folha]', raiz);
 const ST = JSON.parse(raiz.dataset.estado);
 const N = raiz.dataset.n;
+const COM = raiz.dataset.com || '';   // 'OFÍCIO' ou 'MANDADO': modelo de comunicação do relator (senão, despacho/voto)
 // Rotas do editor: despacho (padrão) ou voto em sessão (data-base). Campos extras da página (tipo do voto, proposta…) vão junto na publicação.
 const BASE = raiz.dataset.base || `/processo/${N}/despacho`;
 const extras = () => { const o = {}; $$('[data-x]', raiz).forEach(e => { if (e.type === 'radio') { if (e.checked) o[e.dataset.x] = e.value; } else o[e.dataset.x] = e.value; }); return o; };
@@ -72,9 +73,11 @@ const refaz = () => { if (pos < pilha.length - 1) aplica(pos + 1); };
 const op = fn => { guardaSel(); empurra(); fn(); normaliza(); empurra(); mudou(); };
 
 // ---------- Estrutura do documento ----------
+let cabEl = null, refEl = null;   // ofício: bloco “autos completos” e linha “Referência” (um deles fica fora da página)
 function prepara() {
   if (!PLAIN) $$('[contenteditable="plaintext-only"]', folha).forEach(e => e.setAttribute('contenteditable', 'true'));
-  const dh = $('.d-cab', folha); if (!dh) return;
+  if (COM) { const c = $('.d-cab', folha), r = $('.x-ref', folha); if (c) cabEl = c; if (r) refEl = r; if (F('cab')) F('cab').value = r ? 'ref' : 'autos'; $('.doc', folha).classList.toggle('c-ref', !!r); }
+  const dh = $('.d-cab', folha); if (!dh) { guias(); return; }
   $$('.d-lin', dh).forEach(r => { if (!$('.rm', r)) { const b = document.createElement('button'); b.type = 'button'; b.className = 'rm no-print'; b.contentEditable = 'false'; b.title = 'Remover esta linha do cabeçalho'; b.setAttribute('aria-label', 'Remover esta linha do cabeçalho'); b.textContent = '×'; r.appendChild(b); } });
   if (!$('.add-lin', dh)) { const b = document.createElement('button'); b.type = 'button'; b.className = 'add-lin bs no-print'; b.contentEditable = 'false'; b.textContent = '+ Linha do cabeçalho'; dh.appendChild(b); }
   $$('.d-lin', dh).forEach((r, i) => { const k = $('.d-rot', r), v = $('.d-val', r); if (k) k.dataset.r = 'k' + i; if (v) v.dataset.r = 'v' + i; });
@@ -97,7 +100,17 @@ function normaliza() {
 // ---------- Salvamento ----------
 const stEl = $('[data-st]', raiz); let sujo = false, tSalva = null, salvando = false, stBase = stEl.textContent;
 const hora = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+function coletaCom() {
+  const doc = $('.doc', folha), of = COM === 'OFÍCIO', x = { num: txtDe(R('x-num')) };
+  if (of) { x.data = txtDe(R('x-data')); for (const k of ['d1', 'd2', 'd3', 'd4']) x[k] = txtDe(R('x-' + k)); x.ref = txtDe(R('x-ref')) || txtDe(refEl); }
+  return {
+    v: 1, tipo: COM, genero: F('genero').value, esp: +F('esp').value, data: F('data').value, urg: +F('urg').value, cab: of && F('cab').value === 'ref' ? 'ref' : 'autos', x,
+    dt: txtDe(R('dt')), linhas: $$('.d-lin', doc).map(r => ({ k: txtDe($('.d-rot', r)), v: txtDe($('.d-val', r)) })), corpo: R('corpo').innerHTML,
+    ass: { cargo: txtDe(R('ass-cargo')), nome: txtDe(R('ass-nome')), funcao: txtDe(R('ass-funcao')), nota: txtDe(R('ass-nota')) },
+  };
+}
 function coleta() {
+  if (COM) return coletaCom();
   const doc = $('.doc', folha);
   return {
     v: 1, tipo: F('tipo').value, tipoLivre: F('tipoLivre').value, genero: F('genero').value, esp: +F('esp').value, data: F('data').value,
@@ -218,11 +231,11 @@ function insere(t) {
 }
 
 // ---------- Cabeçalho ----------
-function montaCab(dt, linhas) {
-  const dh = $('.d-cab', folha); dh.innerHTML = '';
+function montaCab(dt, linhas) { montaCabEm($('.d-cab', folha), dt, linhas); prepara(); }
+function montaCabEm(dh, dt, linhas) {
+  dh.innerHTML = '';
   const p = document.createElement('p'); p.className = 'd-tit'; p.setAttribute('contenteditable', 'plaintext-only'); p.spellcheck = true; p.dataset.r = 'dt'; p.textContent = dt; dh.appendChild(p);
   linhas.forEach(l => dh.appendChild(linhaEl(l.k, l.v)));
-  prepara();
 }
 function linhaEl(k, v) {
   const r = document.createElement('div'); r.className = 'd-lin';
@@ -249,7 +262,7 @@ const ACOES = {
   mb: b => { const v = b.dataset.val; fechaPops(); emBloco(x => { x.style.marginBottom = v === '' ? '' : v + 'pt'; }); },
   recuo1: () => { fechaPops(); emBloco(x => x.classList.toggle('d-nr')); },
   ins: b => { fechaPops(); insere(b.dataset.val); },
-  'cab-reset': () => { if (!confirm('Refazer o cabeçalho com os dados atuais do processo? Suas alterações no cabeçalho serão perdidas.')) return; op(() => montaCab(ST.padrao.dt, ST.padrao.linhas.map(l => ({ k: generoCab(l.k, F('genero').value), v: l.v })))); },
+  'cab-reset': () => { if (COM && !$('.d-cab', folha)) { aviso('Em “Identificação dos autos”, escolha “Autos completos” para refazer o cabeçalho.'); return; } if (!confirm('Refazer o cabeçalho com os dados atuais do processo? Suas alterações no cabeçalho serão perdidas.')) return; op(() => montaCab(ST.padrao.dt, ST.padrao.linhas.map(l => ({ k: generoCab(l.k, F('genero').value), v: l.v })))); },
   salvar: () => salvar(true),
   imprimir: () => { empurra(); window.print(); },
   publicar: async () => {
@@ -277,13 +290,13 @@ raiz.addEventListener('change', e => {
 
 // ---------- Configurações do documento ----------
 let dataAuto = `Brasília, ${extenso(ST.s.data)}.`;
-F('tipo').addEventListener('change', () => {
+if (!COM) F('tipo').addEventListener('change', () => {
   F('tipoLivre').closest('label').hidden = F('tipo').value !== 'OUTRO';
   const h = $('.d-ct', R('corpo')), t = txtDe(h);
   if (h && /^(DESPACHO|DECISÃO):?$/.test(t)) op(() => { h.textContent = (F('tipo').value === 'DESPACHO' ? 'DESPACHO' : 'DECISÃO') + ':'; });
   mudou();
 });
-F('tipoLivre').addEventListener('input', mudou);
+if (!COM) F('tipoLivre').addEventListener('input', mudou);
 F('genero').addEventListener('change', () => {
   const g = F('genero').value;
   op(() => {
@@ -293,11 +306,38 @@ F('genero').addEventListener('change', () => {
     if (fn && /^Relatora?$/.test(txtDe(fn))) fn.textContent = g === 'f' ? 'Relatora' : 'Relator';
   });
 });
+let dataExt = extenso(ST.s.data);
 F('data').addEventListener('change', () => {
-  const novo = `Brasília, ${extenso(F('data').value)}.`, dd = R('dd');
+  const novo = `Brasília, ${extenso(F('data').value)}.`, dd = R('dd') || R('x-data');
   if (dd && F('data').value && txtDe(dd) === dataAuto) op(() => { dd.textContent = novo; });
-  dataAuto = novo; mudou();
+  if (COM === 'MANDADO' && F('data').value && dataExt && extenso(F('data').value) !== dataExt) {   // a data do mandado está no próprio texto
+    const novoExt = extenso(F('data').value), velho = dataExt;
+    op(() => { const w = document.createTreeWalker(R('corpo'), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.nodeValue.includes(velho)) n.nodeValue = n.nodeValue.split(velho).join(novoExt); });
+  }
+  dataAuto = novo; dataExt = extenso(F('data').value) || dataExt; mudou();
 });
+if (COM) {
+  F('urg').addEventListener('change', () => op(() => { const u = $('.x-urg', folha); u.innerHTML = F('urg').value === '1' ? '<span>URGENTE</span>' : ''; }));
+  if (F('cab')) F('cab').addEventListener('change', () => op(() => {
+    const ref = F('cab').value === 'ref', cur = ref ? $('.d-cab', folha) : $('.x-ref', folha);
+    if (!cur) return;
+    let novo = ref ? refEl : cabEl;
+    if (!novo) {
+      if (ref) { novo = document.createElement('p'); novo.className = 'x-ref'; novo.setAttribute('contenteditable', 'plaintext-only'); novo.spellcheck = true; novo.dataset.r = 'x-ref'; novo.textContent = ST.padrao.ref; }
+      else { novo = document.createElement('div'); novo.className = 'd-cab'; novo.dataset.r = 'dh'; montaCabEm(novo, ST.padrao.dt, ST.padrao.linhas.map(l => ({ k: generoCab(l.k, F('genero').value), v: l.v }))); }
+    }
+    cur.replaceWith(novo); if (ref) refEl = novo; else cabEl = novo; prepara();
+  }));
+  if (F('dest')) F('dest').addEventListener('change', () => {
+    const d = ST.dests[+F('dest').value]; if (!d) return;
+    op(() => {
+      for (const k of ['d1', 'd2', 'd3', 'd4']) { const e = R('x-' + k); if (e) e.textContent = d[k] || ''; }
+      const p1 = $('p', R('corpo'));   // saudação (primeiro parágrafo), só se for uma saudação do tipo “Senhor(a) …,”
+      if (p1 && /^Senhor[a]?\b.*,\s*$/.test(txtDe(p1))) p1.textContent = d.sauda;
+    });
+    F('dest').value = '';
+  });
+}
 F('esp').addEventListener('change', () => { op(() => { $('.doc', folha).classList.toggle('d-esp', F('esp').value === '1'); }); });
 
 // ---------- Eventos do documento ----------
@@ -338,7 +378,7 @@ folha.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files
 function saneia(h) {
   const d = new DOMParser().parseFromString(h, 'text/html');
   const cor = v => { const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec((v || '').trim()); if (m) { if (m[4] !== undefined && +m[4] === 0) return ''; return '#' + [m[1], m[2], m[3]].map(x => ('0' + Math.min(255, +x).toString(16)).slice(-2)).join(''); } return /^#[0-9a-f]{6}$/i.test((v || '').trim()) ? v.trim() : ''; };
-  const CL = new Set(['d-ct', 'd-ci', 'd-em', 'd-tt', 'd-st', 'd-pn', 'd-ml', 'd-nr']);
+  const CL = new Set(['d-ct', 'd-ci', 'd-em', 'd-tt', 'd-st', 'd-pn', 'd-ml', 'd-nr', 'd-at']);
   const anda = no => {
     let o = '';
     for (const c of no.childNodes) {
@@ -398,7 +438,7 @@ function atualizaBarra() {
     const el = s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement; if (!el) return;
     const vs = $('[data-act="versalete"]', raiz); if (vs) vs.classList.toggle('on', getComputedStyle(el).fontVariantCaps === 'small-caps');
     const pt = Math.round(parseFloat(getComputedStyle(el).fontSize) * 0.75), ts = $('[data-act="tam"]', raiz); if (ts && [...ts.options].some(o => +o.value === pt)) ts.value = String(pt);
-    const bl = el.closest('p,div'), es = $('[data-act="estilo"]', raiz); if (bl && es && bl.closest('.d-corpo')) { const k = [...bl.classList].find(x => /^d-(pn|nr|tt|st|ci|em|ct|ml|vt)$/.test(x)) || ''; es.value = k; }
+    const bl = el.closest('p,div'), es = $('[data-act="estilo"]', raiz); if (bl && es && bl.closest('.d-corpo')) { const k = [...bl.classList].find(x => /^d-(pn|nr|tt|st|ci|em|ct|ml|vt|at)$/.test(x)) || ''; es.value = k; }
   });
 }
 
@@ -410,8 +450,8 @@ function ajusta() {
 }
 function guias() {
   $$('.pgb', folha).forEach(x => x.remove());
-  const alt = folha.scrollHeight; let y = (2.2 + 25.0) * CM, k = 2;
-  while (y < alt - 2.5 * CM) { const g = document.createElement('div'); g.className = 'pgb no-print'; g.style.top = y + 'px'; g.contentEditable = 'false'; g.innerHTML = '<span>página ' + k + ' (aprox.)</span>'; folha.appendChild(g); y += 23.3 * CM; k++; }
+  const alt = folha.scrollHeight; let y = COM ? (1.2 + 26.0) * CM : (2.2 + 25.0) * CM, k = 2; const passo = COM ? 24.7 * CM : 23.3 * CM;
+  while (y < alt - 2.5 * CM) { const g = document.createElement('div'); g.className = 'pgb no-print'; g.style.top = y + 'px'; g.contentEditable = 'false'; g.innerHTML = '<span>página ' + k + ' (aprox.)</span>'; folha.appendChild(g); y += passo; k++; }
 }
 window.addEventListener('resize', ajusta);
 

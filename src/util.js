@@ -65,7 +65,7 @@ export function limpa(s = '') {
 // Mantém: negrito, itálico, sublinhado, riscado, sobrescrito/subscrito, links http(s), listas, parágrafos com classe
 // (da lista abaixo) e alguns estilos de valor numérico (alinhamento, espaçamento, recuo, tamanho, cor, realce).
 // Tudo o mais é descartado; o texto é sempre preservado.
-const CLS_BLOCO = new Set(['d-ct', 'd-ci', 'd-em', 'd-tt', 'd-st', 'd-pn', 'd-ml', 'd-nr', 'd-vt']);
+const CLS_BLOCO = new Set(['d-ct', 'd-ci', 'd-em', 'd-tt', 'd-st', 'd-pn', 'd-ml', 'd-nr', 'd-vt', 'd-at']);
 const CLS_SPAN = new Set(['d-vs', 'd-nvs']);
 const attrDe = (attrs, nome) => { const m = new RegExp('(?:^|[\\s"\'/])' + nome + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i').exec(attrs); return m ? (m[1] ?? m[2] ?? '') : ''; };
 const classesDe = (attrs, ok) => attrDe(attrs, 'class').split(/\s+/).filter(x => ok.has(x));
