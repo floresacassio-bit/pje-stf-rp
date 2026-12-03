@@ -1,4 +1,5 @@
-import { html, raw } from './util.js';
+import { html, raw, limpa, limpaDoc } from './util.js';
+import { dataRP } from '../public/tempo.js';
 import { pagina, NUM, generoMin, nomeClasse } from './layout.js';
 import { tc, lista, dadosProcesso, cabecalhoPadrao, esc } from './despacho.js';
 
@@ -14,15 +15,24 @@ const DZ = ['', 'décima', 'vigésima', 'trigésima', 'quadragésima', 'quinquag
 export const ordinalF = n => n >= 1 && n <= 99 ? (DZ[Math.floor(n / 10)] + (n % 10 && n >= 10 ? ' ' : '') + UN[n % 10]).trim() : String(n);
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const dd = n => n === 1 ? '1º' : String(n);
 const dmy = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? { a: +m[1], m: +m[2], d: +m[3] } : null; };
 // "3 a 10 de outubro de 2025" / "30 de novembro a 7 de dezembro de 2026" / com anos diferentes por extenso
 export function periodoExtenso(ini, fim) {
   const a = dmy(ini), b = dmy(fim);
   if (!a && !b) return '';
-  if (!a || !b) { const x = a || b; return `${x.d} de ${MESES[x.m - 1]} de ${x.a}`; }
-  if (a.a === b.a && a.m === b.m) return a.d === b.d ? `${a.d} de ${MESES[a.m - 1]} de ${a.a}` : `${a.d} a ${b.d} de ${MESES[a.m - 1]} de ${a.a}`;
-  if (a.a === b.a) return `${a.d} de ${MESES[a.m - 1]} a ${b.d} de ${MESES[b.m - 1]} de ${a.a}`;
-  return `${a.d} de ${MESES[a.m - 1]} de ${a.a} a ${b.d} de ${MESES[b.m - 1]} de ${b.a}`;
+  if (!a || !b) { const x = a || b; return `${dd(x.d)} de ${MESES[x.m - 1]} de ${x.a}`; }
+  if (a.a === b.a && a.m === b.m) return a.d === b.d ? `${dd(a.d)} de ${MESES[a.m - 1]} de ${a.a}` : `${dd(a.d)} a ${dd(b.d)} de ${MESES[a.m - 1]} de ${a.a}`;
+  if (a.a === b.a) return `${dd(a.d)} de ${MESES[a.m - 1]} a ${dd(b.d)} de ${MESES[b.m - 1]} de ${a.a}`;
+  return `${dd(a.d)} de ${MESES[a.m - 1]} de ${a.a} a ${dd(b.d)} de ${MESES[b.m - 1]} de ${b.a}`;
+}
+// As datas da sessão são cadastradas em tempo real (off), mas a ata é um documento do RP: o período vira data de RP
+// (início às 00:00 do 1º dia e término às 23:59 do último, horário de Brasília). Se uma das pontas cair numa pausa do relógio, fica a data real.
+const isoRP = r => `${r.ano}-${String(r.mes).padStart(2, '0')}-${String(r.dia).padStart(2, '0')}`;
+export function sessaoRP(s) {
+  const conv = (d, hora) => { const r = d ? dataRP(Date.parse(`${d}T${hora}-03:00`)) : null; return r ? { iso: isoRP(r), ano: r.ano } : { iso: d || null, ano: null }; };
+  const a = conv(s.inicio, '00:00:00'), b = conv(s.fim, '23:59:00');
+  return { ...s, inicio: a.iso, fim: b.iso, ano: a.ano || b.ano || s.ano };
 }
 const dataCurta = s => { const x = dmy(s); return x ? `${x.d}.${x.m}.${x.a}` : ''; };
 const dataBR = s => { const x = dmy(s); return x ? `${String(x.d).padStart(2, '0')}/${String(x.m).padStart(2, '0')}/${x.a}` : ''; };
@@ -112,7 +122,7 @@ export function registraAta(app, d) {
     const itens = (await db.prepare('SELECT i.*, p.numero, p.classe, p.assunto, p.sigilo, p.relator_id, p.perfil_id, p.liminar FROM pauta i JOIN processos p ON p.id=i.processo_id WHERE i.sessao_id=? ORDER BY i.ordem').bind(s.id).all()).results;
     const votos = (await db.prepare('SELECT v.* FROM votos v JOIN pauta i ON i.id=v.pauta_id WHERE i.sessao_id=? ORDER BY v.id').bind(s.id).all()).results;
     const ms = await ministrosTodos(db), mapa = new Map(ms.map(m => [m.id, m]));
-    const enc = s.status === 'encerrada', org = orgaoDe(s.orgao);
+    const enc = s.status === 'encerrada', org = orgaoDe(s.orgao), sx = sessaoRP(s);
 
     // Composição: congelada no encerramento; antes disso, os ministros ativos e quem já votou
     let comp = null; try { comp = s.composicao ? JSON.parse(s.composicao) : null; } catch { comp = null; }
@@ -128,6 +138,31 @@ export function registraAta(app, d) {
     const cont = { total: itens.length, julgado: 0, vista: 0, destacado: 0, retirado: 0, adiado: 0, andamento: 0 };
     for (const i of itens) cont[i.status === 'em_julgamento' ? 'andamento' : i.status] = (cont[i.status === 'em_julgamento' ? 'andamento' : i.status] || 0) + 1;
 
+    // Íntegra dos votos: o que o ministro apresentou (documento formatado no editor ou texto digitado) vai na ata, como lido em sessão
+    const comIntegra = c.req.query('integra') !== '0';
+    const chave = (pid, mid) => pid + ':' + mid;
+    const docs = new Map((await db.prepare('SELECT d.* FROM voto_docs d JOIN pauta i ON i.id=d.pauta_id WHERE i.sessao_id=?').bind(s.id).all()).results.map(x => [chave(x.pauta_id, x.ministro_id), x]));
+    const anexos = new Map((await db.prepare('SELECT a.* FROM voto_anexos a JOIN pauta i ON i.id=a.pauta_id WHERE i.sessao_id=?').bind(s.id).all()).results.map(x => [chave(x.pauta_id, x.ministro_id), x]));
+    const corpoDoc = j => { try { return limpaDoc(String(JSON.parse(j).corpo || '')).replace(/<p class="d-vt">[^]*?<\/p>/, ''); } catch { return ''; } };
+    const TIPO_V = { acompanho: 'acompanha o Relator', ressalvas: 'acompanha o Relator com ressalvas', diverjo: 'divergência', acompanho_div: 'acompanha a divergência' };
+    const integraDe = (it, vs, relM) => {
+      const L = [], conteudo = (pid, mid, texto) => {
+        const d = docs.get(chave(pid, mid)), a = anexos.get(chave(pid, mid));
+        const h = d ? corpoDoc(d.estado) : texto ? limpa(texto) : '';
+        return (h || '') + (a ? `<p class="at-anx">Voto também juntado em arquivo: ${esc(a.titulo)}.</p>` : '');
+      };
+      if (relM) {
+        const rel = limpa(it.relatorio || ''), vt = conteudo(it.id, relM.id, it.voto);
+        if (rel.trim() || vt.trim()) L.push({ tit: `${rel.trim() ? 'Relatório e voto' : 'Voto'} ${doRel(relM)}, ${titulo(relM)}`, h: (rel.trim() ? '<p class="at-sub">Relatório</p>' + rel : '') + (vt.trim() ? (rel.trim() ? '<p class="at-sub">Voto</p>' : '') + vt : '') });
+      }
+      for (const v of vs.slice().sort((x, y) => x.id - y.id)) {
+        const m = mapa.get(v.ministro_id); if (!m || m.id === it.relator_id) continue;
+        const h = conteudo(it.id, m.id, v.texto); if (!h.trim()) continue;
+        L.push({ tit: `Voto d${fem(m) ? 'a' : 'o'} ${titulo(m)} (${TIPO_V[v.tipo] || v.tipo})`, h });
+      }
+      return L;
+    };
+    const integra = (it, vs, relM) => { const L = integraDe(it, vs, relM); return L.length ? html`<div class="at-int"><p class="at-ih">Íntegra dos votos</p>${L.map(e => html`<p class="at-vh">${e.tit}</p><div class="d-corpo at-vt">${raw(e.h)}</div>`)}</div>` : ''; };
     const blocos = [];
     for (const g of grupos) {
       const relM = mapa.get(g.rid);
@@ -145,17 +180,17 @@ export function registraAta(app, d) {
         const dp = await dadosProcesso(db, proc);
         const linhas = [{ k: 'Proced.', v: 'Distrito Federal' }, ...cabecalhoPadrao(proc, dp, proc.relator || '', relM && fem(relM) ? 'f' : 'm')];
         const quadro = [...(relM ? [{ m: relM, t: 'Relator(a)', v: it.proposta || '–' }] : []), ...vs.map(v => ({ m: mapa.get(v.ministro_id), t: ROT[v.tipo] + (v.tipo === 'acompanho_div' && mapa.get(v.acompanha_id) ? ' – ' + tc(mapa.get(v.acompanha_id).nome) : ''), v: '' }))];
-        itensHtml.push(html`<div class="at-it"><p class="at-tit">${tit}</p>${refTxt}${linhas.map(l => html`<div class="d-lin"><span class="d-rot">${l.k}</span><span class="d-val">${l.v}</span></div>`)}<p class="at-dec"><b>Decisão:</b> ${decisao({ it, p, votos: vs, mapa, ms, s })}</p>
-<details class="at-q no-print"><summary>Quadro de votação · ${p.a} × ${p.d}${p.imp ? ` · ${p.imp} impedido(s)/suspeito(s)` : ''}</summary><ul>${quadro.map(x => html`<li><b>${tc(x.m.nome)}</b> <span>${x.t}${x.v ? ': ' + x.v : ''}</span></li>`)}</ul><p><a href="/sessoes/${s.id}/item/${it.id}">Abrir o painel do julgamento →</a></p></details></div>`);
+        itensHtml.push(html`<div class="at-it"><p class="at-tit">${tit}</p>${refTxt}${linhas.map(l => html`<div class="d-lin"><span class="d-rot">${l.k}</span><span class="d-val">${l.v}</span></div>`)}<p class="at-dec"><b>Decisão:</b> ${decisao({ it, p, votos: vs, mapa, ms, s: sx })}</p>
+${comIntegra ? integra(it, vs, relM) : ''}<details class="at-q no-print"><summary>Quadro de votação · ${p.a} × ${p.d}${p.imp ? ` · ${p.imp} impedido(s)/suspeito(s)` : ''}</summary><ul>${quadro.map(x => html`<li><b>${tc(x.m.nome)}</b> <span>${x.t}${x.v ? ': ' + x.v : ''}</span></li>`)}</ul><p><a href="/sessoes/${s.id}/item/${it.id}">Abrir o painel do julgamento →</a></p></details></div>`);
       }
       blocos.push(html`<div class="at-rel"><span>MIN. ${relM ? tc(relM.nome) : '–'}</span></div>${itensHtml}`);
     }
 
-    const num = `${s.numero}-${s.ano}`, per = periodoExtenso(s.inicio, s.fim);
-    const cabHtml = html`<div class="at-cab"><p class="at-t1">Sessão virtual ${org.de} ${num}</p>${s.inicio || s.fim ? html`<p class="at-t2">Do período de ${dataBR(s.inicio)}${s.fim ? ' a ' + dataBR(s.fim) : ''}</p>` : ''}<p class="at-t3">Ata de julgamento</p><p class="at-t4">${org.nome} · Sessão virtual</p>${enc ? '' : html`<p class="at-prov">Ata provisória: a sessão ainda não foi encerrada</p>`}</div>`;
-    const abertura = `Ata da ${s.numero}ª (${ordinalF(s.numero)}) sessão virtual ${org.de} do Supremo Tribunal Federal${per ? ', realizada no período de ' + per : ''}.`;
+    const num = `${sx.numero}-${sx.ano}`, per = periodoExtenso(sx.inicio, sx.fim);
+    const cabHtml = html`<div class="at-cab"><p class="at-t1">Sessão virtual ${org.de} ${num}</p>${sx.inicio || sx.fim ? html`<p class="at-t2">Do período de ${dataBR(sx.inicio)}${sx.fim ? ' a ' + dataBR(sx.fim) : ''}</p>` : ''}<p class="at-t3">Ata de julgamento</p><p class="at-t4">${org.nome} · Sessão virtual</p>${enc ? '' : html`<p class="at-prov">Ata provisória: a sessão ainda não foi encerrada</p>`}</div>`;
+    const abertura = `Ata da ${sx.numero}ª (${ordinalF(sx.numero)}) sessão virtual ${org.de} do Supremo Tribunal Federal${per ? ', realizada no período de ' + per : ''}.`;
     const corpo = html`<style>@page{size:A4;margin:3.9cm 2cm 2.5cm 4cm;@top-left{content:"SESSÃO VIRTUAL ${raw(org.nome === 'Plenário' ? 'DO PLENÁRIO' : 'DA ' + sigla(org.nome).toUpperCase())} ${raw(num)}";font:700 10.4pt 'PJe Pagella',serif;vertical-align:top;padding-top:2.2cm}@bottom-right{content:counter(page);font:10.4pt 'PJe Pagella',serif;vertical-align:top;padding-top:.5cm}}@page :first{margin-top:3.5cm;@top-left{content:none}@bottom-right{content:none}}</style>
-<div class="edr ata-pg"><div class="eb-acoes no-print"><a class="bs" href="/sessoes/${s.id}">← Voltar à sessão</a><span class="sp"></span><span class="eb-st">${nomeSessao(s)} · ${s.orgao} · ${tag(...STSESSAO[s.status])}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
+<div class="edr ata-pg"><div class="eb-acoes no-print"><a class="bs" href="/sessoes/${s.id}">← Voltar à sessão</a><span class="sp"></span><span class="eb-st">${nomeSessao(s)} · ${s.orgao} · ${tag(...STSESSAO[s.status])}</span><a class="bs" href="/sessoes/${s.id}/ata${comIntegra ? '?integra=0' : ''}">${comIntegra ? 'Ata sem a íntegra dos votos' : 'Ata com a íntegra dos votos'}</a><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
 <div class="at-res no-print"><div><b>${cont.total}</b><span>em pauta</span></div><div><b>${cont.julgado}</b><span>julgados</span></div><div><b>${cont.andamento}</b><span>em andamento</span></div><div><b>${cont.vista}</b><span>com vista</span></div><div><b>${cont.destacado}</b><span>destacados</span></div><div><b>${cont.adiado + cont.retirado}</b><span>adiados/retirados</span></div></div>
 ${enc ? '' : html`<p class="nt no-print">A ata é montada com o que já foi votado e é atualizada até o encerramento. Depois que a presidência encerra a sessão, ela passa a ser definitiva.</p>`}
 <p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>
