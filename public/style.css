@@ -32,7 +32,16 @@ body{margin:0;font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans
 .side.mini{width:64px}.side.mini .lb,.side.mini .sg,.side.mini .modo{display:none}.side.mini .ni{padding:0;justify-content:center;border-left-width:3px}.side.mini .nb{position:absolute;margin:0;transform:translate(12px,-10px);font-size:10px;padding:0 5px}
 .main{flex:1;min-width:0;min-height:calc(100vh - var(--h))}
 .ph0{background:#fff;border-bottom:1px solid var(--linha);padding:16px 28px 14px}
-.cr{font-size:12px;color:var(--mudo)}.cr a{color:var(--mudo)}
+.cr ol{list-style:none;margin:0 0 2px -8px;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:2px 0;font-size:13px;color:var(--mudo)}
+.cr li{display:flex;align-items:center;min-width:0}
+.cr li+li::before{content:"";flex:none;width:16px;height:16px;margin:0 1px;background:#b4c0a8;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat}
+.cr a,.cr li>span{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:999px;max-width:min(320px,60vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr a{color:var(--v7);text-decoration:none;font-weight:500;transition:background .15s,color .15s}
+.cr a:hover,.cr a:focus-visible{background:var(--claro);color:var(--v)}
+.cr a:focus-visible{outline:2px solid var(--v7);outline-offset:1px}
+.cr li[aria-current]>span{color:var(--v);font-weight:700;background:#eef3e7}
+.cr .hm svg{flex:none}
+@media(max-width:600px){.cr ol{margin-left:-6px}.cr li:not(:first-child):not(:last-child){display:none}.cr li:last-child::before{content:"…";-webkit-mask:none;mask:none;background:none;width:auto;color:#8a9680;margin:0 4px}}
 .ph0 h1{margin:2px 0 0;font:600 24px/1.25 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:var(--v)}
 .sb{margin:2px 0 0;color:var(--mudo)}
 .pg{padding:24px 28px 48px}

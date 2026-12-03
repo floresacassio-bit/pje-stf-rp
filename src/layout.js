@@ -1,4 +1,4 @@
-import { html, raw, limpa } from './util.js';
+import { html, raw, limpa, esc } from './util.js';
 import { dataRP, fmtRP, rotuloRP, avisoRecesso } from '../public/tempo.js';
 
 // Classes processuais com a nomenclatura dos polos de cada uma.
@@ -129,6 +129,15 @@ const ICONES = {
   sessao: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7.5 10.5l3 3 6-6"/>',
   relogio: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
 };
+// Trilha de navegação do alto da página: casinha + "Início", etapas como links em pílula e a página atual em destaque.
+// O `crumb` continua escrito como antes ("<a>…</a> › <a>…</a> › página atual"); aqui ele é separado nas etapas.
+const trilha = (sub, crumb, u) => {
+  const casa = html`<a class="hm" href="/"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES.inicio)}</svg>${u ? 'Início' : 'PJe'}</a>`;
+  if (sub === 'Início') return html`<nav class="cr" aria-label="Você está em"><ol><li aria-current="page"><span class="hm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES.inicio)}</svg>Início</span></li></ol></nav>`;
+  const etapas = (crumb ? String(esc(crumb)) : String(esc(sub))).split(' › ');
+  return html`<nav class="cr" aria-label="Você está em"><ol><li>${casa}</li>${etapas.map((e, i) => i === etapas.length - 1 ? html`<li aria-current="page"><span>${raw(e)}</span></li>` : html`<li>${raw(e)}</li>`)}</ol></nav>`;
+};
+
 // Botão "Voltar" (pílula: círculo com seta + texto + referência): usado nos editores, na ata e na leitura de votos
 export const voltar = (href, rotulo, ref = '') => html`<a class="vt" href="${href}"><span class="c"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></span>${rotulo}${ref ? html` <small>${ref}</small>` : ''}</a>`;
 export const ico = n => raw(`<svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n] || ''}</svg>`);
@@ -167,7 +176,7 @@ export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
   const ok = c.req.query('ok'), er = c.req.query('erro');
   const flash = ok ? html`<div class="msg" role="status">${ok.slice(0, 200)}</div>` : er ? html`<div class="msg er" role="alert">${er.slice(0, 200)}</div>` : '';
   const h1 = opc.h1 === undefined ? sub : opc.h1;
-  const cab = html`<div class="ph0"><div class="cr">${sub === 'Início' ? 'Início' : html`<a href="/">${u ? 'Início' : 'PJe'}</a> › ${opc.crumb || sub}`}</div>${h1 ? html`<h1>${h1}</h1>` : ''}${opc.sub ? html`<p class="sb">${opc.sub}</p>` : ''}</div>`;
+  const cab = html`<div class="ph0">${trilha(sub, opc.crumb, u)}${h1 ? html`<h1>${h1}</h1>` : ''}${opc.sub ? html`<p class="sb">${opc.sub}</p>` : ''}</div>`;
   const pg = html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PJe – ${titulo}</title><link rel="icon" type="image/png" href="/favicon.png"><link rel="stylesheet" href="/style.css">${(opc.css || []).map(h => html`<link rel="stylesheet" href="${h}">`)}</head><body><a class="skip" href="#cj">Ir para o conteúdo</a><header class="top"><button type="button" class="mb" data-menu aria-label="Menu" aria-expanded="true" aria-controls="side" title="Menu">${ico('lado')}</button><a class="brand" href="/" aria-label="Início">${LOGO}<span><b>PJe – Processo Judicial Eletrônico</b><small>Supremo Tribunal Federal</small></span></a><span class="sp"></span>${relogioRP()}${chip}</header><div class="shell"><div class="ov" data-ov hidden></div><nav class="side" id="side" aria-label="Menu principal">${u && u.admin ? html`<div class="modo">MODO ADMINISTRATIVO</div>` : u && u.teste ? html`<div class="modo">MODO DE TESTE</div>` : ''}<div class="itens">${nav}</div><div class="rod">${rodape}</div></nav><main class="main" id="cj">${cab}<div class="pg${opc.wide ? ' wide' : ''}">${u && u.teste ? html`<div class="tst" role="status"><span>Modo de teste: você está vendo o site como <b>${u.teste.nome}</b> (${u.teste.tipo === 'min' ? 'ministro' : 'advogado'}). Nada do que fizer aqui é real: tudo é apagado quando você sair.</span><form method="post" action="/modo-teste/sair"><button class="bs">Sair e apagar tudo</button></form></div>` : ''}${avisoRec()}${flash}${corpo}</div></main></div><script src="/app.js" defer></script><script type="module" src="/relogio.js"></script>${(opc.js || []).map(h => html`<script src="${h}" defer></script>`)}</body></html>`;
   return c.html(pg.s, status);
 }
