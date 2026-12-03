@@ -1,7 +1,7 @@
 import { html, raw, fmt, limpa, limpaDoc } from './util.js';
 import { dataRP } from '../public/tempo.js';
 import { ehCom, estadoComOk, docComHtml, cssComPagina } from './comdoc.js';
-import { pagina, MIN, NUM, RESP, generoMin, ehPGR as ehPGRf, nomeClasse, polosDe } from './layout.js';
+import { pagina, voltar, MIN, NUM, RESP, generoMin, ehPGR as ehPGRf, nomeClasse, polosDe } from './layout.js';
 
 // ---------- Editor de despachos do(a) relator(a) ----------
 // O documento segue o padrão do STF: A4, margens 4 cm (esq.) e 2 cm, Palatino 13 pt, cabeçalho em versalete com
@@ -179,7 +179,7 @@ ${barra(dados)}
 <div class="folha-wrap"><div class="folha" data-folha><img class="d-stf" src="/img/stf-titulo.svg" alt="Supremo Tribunal Federal" draggable="false">${docHtml(s, true)}</div></div>
 <p class="nt no-print">Dicas: clique em qualquer parte do documento para editar (inclusive o cabeçalho e a assinatura). Ctrl+Z/Ctrl+Y desfazem e refazem. Ao imprimir, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés” do navegador. As quebras de página mostradas na tela são aproximadas.</p>
 <form method="post" action="/processo/${p.numero}/despacho/descartar" class="no-print" data-confirma="Descartar o rascunho e recomeçar do modelo? O texto atual será perdido."><button class="bl">Descartar rascunho e recomeçar</button></form>
-<div class="lkbox no-print"><a class="bs" href="/processo/${p.numero}">← Voltar ao processo</a></div>
+<div class="lkbox no-print">${voltar(`/processo/${p.numero}`, 'Voltar ao processo', `${p.classe} ${NUM(p.numero)}`)}</div>
 </div>`;
     return pagina(c, 'Despacho – ' + titulo, 'Despacho', corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">Processo ${titulo}</a> › Redigir ${s.tipo === 'DESPACHO' ? 'despacho' : 'decisão'}`, css: ['/editor.css'], js: ['/editor.js'], wide: true });
   });
@@ -244,7 +244,7 @@ ${barra(dados)}
     if (!s) return pagina(c, 'Documento', 'Documento', html`<div class="cd">Não foi possível abrir o documento.</div>`, 500);
     const titulo = `${p.classe} ${NUM(p.numero)}`;
     const corpo = html`${com ? cssComPagina(s.tipo) : cssPagina(p)}
-<div class="edr"><div class="eb-acoes no-print"><a class="bs" href="/processo/${p.numero}">← Voltar ao processo</a><span class="sp"></span><span class="eb-st">${r.titulo} · movimentação ${r.seq} · ${fmt(r.quando)}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
+<div class="edr"><div class="eb-acoes no-print">${voltar(`/processo/${p.numero}`, 'Voltar ao processo', `${p.classe} ${NUM(p.numero)}`)}<span class="sp"></span><span class="eb-st">${r.titulo} · movimentação ${r.seq} · ${fmt(r.quando)}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
 <p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>
 <div class="folha-wrap">${com ? html`<div class="folha ${s.tipo === 'OFÍCIO' ? 'f-of' : 'f-man'}">${docComHtml(s, false)}</div>` : html`<div class="folha"><img class="d-stf" src="/img/stf-titulo.svg" alt="Supremo Tribunal Federal">${docHtml(s, false)}</div>`}</div></div>`;
     return pagina(c, `${r.titulo} – ${titulo}`, 'Documento', corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">Processo ${titulo}</a> › ${r.titulo.toLowerCase()}`, css: ['/editor.css'], js: ['/editor.js'], wide: true });

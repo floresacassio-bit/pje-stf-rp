@@ -1,7 +1,7 @@
 import { html, raw, fmt, limpa } from './util.js';
 import { registraAta } from './ata.js';
 import { registraVotos, folhaVoto, podeVoto, votosFormatados } from './votos.js';
-import { pagina, tag, rte, MIN, NUM, RESP, funcaoMin, ico, AVATAR, CLIPE } from './layout.js';
+import { pagina, voltar, tag, rte, MIN, NUM, RESP, funcaoMin, ico, AVATAR, CLIPE } from './layout.js';
 
 // ---------- Sessões virtuais: pauta, votos e placar ----------
 // Quem pauta é a presidência (ou a administração). O relator publica a proposta de voto;
@@ -441,12 +441,12 @@ export function registraSessoes(app, d) {
     if (doc) {
       // Voto redigido no editor: folha no padrão dos votos do STF, para ler e imprimir / salvar em PDF
       const editar = podeVoto(u, s, it, autor, gere(u)) ? html`<a class="bs" href="${volta}/voto/${autor.id}/editor">Editar voto formatado</a>` : '';
-      const barra = html`<div class="eb-acoes no-print"><a class="bs" href="${volta}">← Voltar ao julgamento</a><span class="sp"></span><span class="eb-st">${nome} · ${MIN(autor.nome)}${v ? ' · ' + ROT[v.tipo] : ''} · ${fmt(doc.atualizado)}</span>${editar}<button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div><p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>`;
+      const barra = html`<div class="eb-acoes no-print">${voltar(volta, 'Voltar ao julgamento')}<span class="sp"></span><span class="eb-st">${nome} · ${MIN(autor.nome)}${v ? ' · ' + ROT[v.tipo] : ''} · ${fmt(doc.atualizado)}</span>${editar}<button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div><p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>`;
       const folha = folhaVoto(it, doc.estado, barra);
       if (folha) return pagina(c, `${nome} – ${titulo}`, nome, folha, 200, { crumb: crumb(nome.toLowerCase()), h1: '', css: ['/editor.css'], js: ['/editor.js'], wide: true });
     }
     const corpo = html`<div class="sv-h">${fotoImg(autor, fotos)}<div class="sv-b"><h2 class="sv-t">${nome}</h2><dl class="kv"><dt>Ministro(a):</dt><dd>${MIN(autor.nome)}</dd>${v ? html`<dt>Voto:</dt><dd>${ROT[v.tipo]}${v.tipo === 'acompanho_div' && mapa.get(v.acompanha_id) ? html` – ${MIN(mapa.get(v.acompanha_id).nome)}` : ''}</dd>` : ''}${doRelator && it.proposta ? html`<dt>Proposta:</dt><dd>${it.proposta}</dd>` : ''}<dt>Processo:</dt><dd><a href="/processo/${it.numero}">${titulo}</a></dd><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd></dl></div></div>
-<article class="leitura">${texto ? raw(limpa(texto)) : html`<p class="vazio">Este voto foi enviado apenas em arquivo.</p>`}</article>${ax ? anexoLinha(ax) : ''}<p style="margin-top:16px"><a class="bs" href="${volta}">← Voltar ao julgamento</a></p>`;
+<article class="leitura">${texto ? raw(limpa(texto)) : html`<p class="vazio">Este voto foi enviado apenas em arquivo.</p>`}</article>${ax ? anexoLinha(ax) : ''}<p style="margin-top:16px">${voltar(volta, 'Voltar ao julgamento')}</p>`;
     return pagina(c, `${nome} – ${titulo}`, nome, corpo, 200, { crumb: crumb(nome.toLowerCase()), h1: '' });
   };
   app.get('/sessoes/:sid/item/:pid/relatorio', c => leitura(c, 'relatorio'));
