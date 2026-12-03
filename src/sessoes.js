@@ -1,5 +1,5 @@
 import { html, raw, fmt, limpa } from './util.js';
-import { pagina, tag, rte, MIN, NUM, RESP, funcaoMin, ico, AVATAR, ICO_RELATORIO, ICO_VOTO, CLIPE } from './layout.js';
+import { pagina, tag, rte, MIN, NUM, RESP, funcaoMin, ico, AVATAR, CLIPE } from './layout.js';
 
 // ---------- Sessões virtuais: pauta, votos e placar ----------
 // Quem pauta é a presidência (ou a administração). O relator publica a proposta de voto;
@@ -56,6 +56,12 @@ const anexosDe = async (db, onde, ...b) => new Map((await db.prepare(`SELECT * F
 const hrefAnexo = x => `/arquivo/${x.arquivo_id}`;
 // Linha "clipe + Anexo: título (link)", dentro do relatório/voto aberto
 const anexoLinha = x => html`<p class="anx">${CLIPE}<span>Anexo:</span><a href="${hrefAnexo(x)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a></p>`;
+// Botão verde (ícone de arquivo + nome), como os das movimentações do processo: o relatório e o voto abrem em página própria, para ler com calma.
+// Voto só em arquivo (sem texto): o botão abre o arquivo direto.
+const btnLeitura = (href, nome) => html`<a class="bdoc" href="${href}">${ico('arq')}<span>${nome}</span></a>`;
+const btnVoto = (href, ax, temTexto) => temTexto
+  ? html`<a class="bdoc" href="${href}">${ico('arq')}<span>Voto</span>${ax ? html`<span class="chip" title="Voto formatado anexado">${CLIPE}Anexo</span>` : ''}</a>`
+  : html`<a class="bdoc" href="${hrefAnexo(ax)}" target="_blank" rel="noopener" data-arq>${ico('arq')}<span>Voto</span><span class="chip" title="Voto formatado anexado">${CLIPE}Anexo</span></a>`;
 // Selo pequeno com o clipe, para ver de relance que o voto tem arquivo anexado
 const seloAnexo = x => html`<a class="chip" href="${hrefAnexo(x)}" target="_blank" rel="noopener" data-arq title="Voto anexado: ${x.titulo}">${CLIPE}Anexo</a>`;
 // Campo dos formulários: escolher o arquivo do voto (envio em partes feito pelo app.js) e, se já houver, manter/trocar/remover
@@ -406,6 +412,29 @@ export function registraSessoes(app, d) {
     const it = await db.prepare('SELECT i.*, p.numero, p.classe, p.assunto, p.sigilo, p.relator_id, p.perfil_id FROM pauta i JOIN processos p ON p.id=i.processo_id WHERE i.id=? AND i.sessao_id=?').bind(pid, sid).first();
     return { s, it };
   };
+  // ----- relatório e voto em página própria (como um arquivo) -----
+  const leitura = async (c, qual) => {
+    const u = c.get('u'), db = c.env.DB; await garanteSessoes(db);
+    const mid = qual === 'relatorio' ? null : parseInt(c.req.param('mid'), 10);
+    const { s, it } = await carregaItem(db, parseInt(c.req.param('sid'), 10), parseInt(c.req.param('pid'), 10));
+    if (!it || (qual !== 'relatorio' && !Number.isInteger(mid))) return pagina(c, 'Item não encontrado', 'Sessões virtuais', html`<div class="cd">Item não encontrado.</div>`, 404);
+    const titulo = `${it.classe} ${NUM(it.numero)}`, volta = `/sessoes/${s.id}/item/${it.id}`;
+    const crumb = (fim) => html`<a href="/sessoes">Sessões virtuais</a> › <a href="/sessoes/${s.id}">${nomeSessao(s)}</a> › <a href="${volta}">${titulo}</a> › ${fim}`;
+    if (!verItem(u, it)) return pagina(c, titulo, titulo, html`<div class="cd"><h2>Conteúdo restrito</h2><p>Este processo tramita sob segredo de justiça. Os votos só podem ser vistos pelos ministros, pelas partes e pela administração.</p></div>`, 403, { crumb: crumb('restrito'), h1: titulo });
+    const ms = await ministrosTodos(db), mapa = new Map(ms.map(m => [m.id, m])), fotos = await fotosMap(db);
+    const doRelator = qual === 'relatorio' || mid === it.relator_id;
+    const autor = mapa.get(doRelator ? it.relator_id : mid);
+    const v = doRelator ? null : await db.prepare('SELECT * FROM votos WHERE pauta_id=? AND ministro_id=?').bind(it.id, mid).first();
+    const ax = autor && qual !== 'relatorio' ? (await anexosDe(db, 'pauta_id=? AND ministro_id=?', it.id, autor.id)).get(chaveAnx(it.id, autor.id)) : null;
+    const texto = qual === 'relatorio' ? it.relatorio : doRelator ? it.voto : v && v.texto;
+    if (!autor || (!doRelator && !v) || !(texto || ax)) return pagina(c, 'Não encontrado', 'Sessões virtuais', html`<div class="cd">Este ${qual === 'relatorio' ? 'relatório' : 'voto'} não existe ou ainda não foi publicado. <a href="${volta}">Voltar ao julgamento</a></div>`, 404, { crumb: crumb('não encontrado'), h1: titulo });
+    const nome = qual === 'relatorio' ? 'Relatório' : doRelator ? 'Voto do(a) relator(a)' : 'Voto';
+    const corpo = html`<div class="sv-h">${fotoImg(autor, fotos)}<div class="sv-b"><h2 class="sv-t">${nome}</h2><dl class="kv"><dt>Ministro(a):</dt><dd>${MIN(autor.nome)}</dd>${v ? html`<dt>Voto:</dt><dd>${ROT[v.tipo]}${v.tipo === 'acompanho_div' && mapa.get(v.acompanha_id) ? html` – ${MIN(mapa.get(v.acompanha_id).nome)}` : ''}</dd>` : ''}${doRelator && it.proposta ? html`<dt>Proposta:</dt><dd>${it.proposta}</dd>` : ''}<dt>Processo:</dt><dd><a href="/processo/${it.numero}">${titulo}</a></dd><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd></dl></div></div>
+<article class="leitura">${texto ? raw(limpa(texto)) : html`<p class="vazio">Este voto foi enviado apenas em arquivo.</p>`}</article>${ax ? anexoLinha(ax) : ''}<p style="margin-top:16px"><a class="bs" href="${volta}">← Voltar ao julgamento</a></p>`;
+    return pagina(c, `${nome} – ${titulo}`, nome, corpo, 200, { crumb: crumb(nome.toLowerCase()), h1: '' });
+  };
+  app.get('/sessoes/:sid/item/:pid/relatorio', c => leitura(c, 'relatorio'));
+  app.get('/sessoes/:sid/item/:pid/voto/:mid', c => leitura(c, 'voto'));
   app.get('/sessoes/:sid/item/:pid', async c => {
     const u = c.get('u'), db = c.env.DB; await garanteSessoes(db);
     const { s, it } = await carregaItem(db, parseInt(c.req.param('sid'), 10), parseInt(c.req.param('pid'), 10));
@@ -425,7 +454,7 @@ export function registraSessoes(app, d) {
     const divs = votos.filter(v => v.tipo === 'diverjo');
 
     // Caixas de votos
-    const linha = (m, v) => { const ax = anxDe(m.id); return html`<div class="pm ${v && v.tipo === 'diverjo' ? 'dvx' : ''}">${fotoImg(m, fotos)}<div class="pt"><div class="nm">${MIN(m.nome)}</div>${v && v.tipo === 'acompanho_div' ? html`<small class="fn">Acompanha: ${MIN((mapa.get(v.acompanha_id) || {}).nome)}</small>` : ''}${v && (v.texto || ax) ? html`<details class="mm vt dk vot"><summary>${ICO_VOTO}Voto${ax ? html` <span class="chip" title="Voto formatado anexado">${CLIPE}Anexo</span>` : ''}</summary><div class="ct">${v.texto ? raw(limpa(v.texto)) : ''}${ax ? anexoLinha(ax) : ''}</div></details>` : ''}</div></div>`; };
+    const linha = (m, v) => { const ax = anxDe(m.id); return html`<div class="pm ${v && v.tipo === 'diverjo' ? 'dvx' : ''}">${fotoImg(m, fotos)}<div class="pt"><div class="nm">${MIN(m.nome)}</div>${v && v.tipo === 'acompanho_div' ? html`<small class="fn">Acompanha: ${MIN((mapa.get(v.acompanha_id) || {}).nome)}</small>` : ''}${v && (v.texto || ax) ? html`<div class="vbtn">${btnVoto(`/sessoes/${s.id}/item/${it.id}/voto/${m.id}`, ax, !!v.texto)}</div>` : ''}</div></div>`; };
     const caixa = (tipo, titulo, cls, vazio) => {
       const l = votos.filter(v => v.tipo === tipo);
       if (!l.length && !vazio) return '';
@@ -434,7 +463,7 @@ export function registraSessoes(app, d) {
     const impl = votos.filter(v => v.tipo === 'impedido' || v.tipo === 'suspeito');
     const aguardando = ms.filter(m => m.id !== it.relator_id && m.status === 'ativo' && !votoDe.has(m.id));
     const axRel = rel ? anxDe(rel.id) : null;
-    const relatorBox = html`<div class="pn-b rl"><h3>Relator(a)</h3>${rel ? html`<div class="pm">${fotoImg(rel, fotos)}<div class="pt"><div class="nm">${MIN(rel.nome)}</div></div></div>` : ''}${it.proposta ? html`<div class="rl-d">${it.relatorio ? html`<details class="mm vt dk rel"><summary>${ICO_RELATORIO}Relatório</summary><div class="ct">${raw(limpa(it.relatorio))}</div></details>` : ''}${it.voto || axRel ? html`<details class="mm vt dk vot"><summary>${ICO_VOTO}Voto${axRel ? html` <span class="chip" title="Voto formatado anexado">${CLIPE}Anexo</span>` : ''}</summary><div class="ct">${it.voto ? raw(limpa(it.voto)) : ''}${axRel ? anexoLinha(axRel) : ''}</div></details>` : ''}</div>` : html`<p class="vazio">O(A) relator(a) ainda não publicou a proposta de voto.</p>`}</div>`;
+    const relatorBox = html`<div class="pn-b rl"><h3>Relator(a)</h3>${rel ? html`<div class="pm">${fotoImg(rel, fotos)}<div class="pt"><div class="nm">${MIN(rel.nome)}</div></div></div>` : ''}${it.proposta ? html`<div class="rl-d">${it.relatorio ? btnLeitura(`/sessoes/${s.id}/item/${it.id}/relatorio`, 'Relatório') : ''}${it.voto || axRel ? btnVoto(`/sessoes/${s.id}/item/${it.id}/voto/${it.relator_id}`, axRel, !!it.voto) : ''}</div>` : html`<p class="vazio">O(A) relator(a) ainda não publicou a proposta de voto.</p>`}</div>`;
     const proposta = it.proposta ? html`<h2 class="sv-t">${it.proposta}</h2>` : html`<h2 class="sv-t vazio">Aguardando o voto do(a) relator(a)</h2>`;
     const topo = html`<div class="sv-h">${rel ? fotoImg(rel, fotos) : ''}<div class="sv-b">${proposta}<dl class="kv"><dt>Relator(a):</dt><dd>${MIN(rel && rel.nome)}</dd><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd><dt>Processo:</dt><dd><a href="/processo/${it.numero}">${titulo}</a></dd><dt>Data início:</dt><dd>${dia(s.inicio)}</dd><dt>Data prevista fim:</dt><dd>${dia(s.fim)}</dd>${it.tipo === 'referendo' ? html`<dt>Natureza:</dt><dd>${tag('REFERENDO DE MEDIDA CAUTELAR', 'b')}</dd>` : ''}<dt>Situação:</dt><dd>${situacao(it, mapa)}</dd></dl></div></div>`;
     const placarHtml = html`<div class="cd"><h2>Placar</h2><div class="pc"><div class="pc1 a"><b>${p.a}</b><small>Com o(a) relator(a)</small></div><div class="pc1 d"><b>${p.d}</b><small>Divergência</small></div><div class="pc1"><b>${p.imp}</b><small>Impedidos/suspeitos</small></div><div class="pc1"><b>${p.pend}</b><small>Aguardando</small></div></div>${barra(p)}<p class="nt" style="margin:10px 0 0">${it.resultado ? html`<b>${RESULT[it.resultado]}</b> (${p.a} × ${p.d}).` : p.formada === 'relator' ? html`<b>Maioria formada com o(a) relator(a)</b> (${p.maioria} de ${p.aptos} votos necessários).` : p.formada === 'divergencia' ? html`<b>Maioria formada pela divergência</b> (${p.maioria} de ${p.aptos} votos necessários).` : html`Maioria: ${p.maioria} de ${p.aptos} votos. Ainda não formada.`}${p.quorum ? html` <small class="fn">Quórum exigido: maioria absoluta dos membros do Tribunal, ${p.maioria} votos, mesmo que haja impedidos.</small>` : ''}</p></div>`;
