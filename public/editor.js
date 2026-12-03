@@ -9,6 +9,9 @@ if (!raiz) return;
 const folha = $('[data-folha]', raiz);
 const ST = JSON.parse(raiz.dataset.estado);
 const N = raiz.dataset.n;
+// Rotas do editor: despacho (padrão) ou voto em sessão (data-base). Campos extras da página (tipo do voto, proposta…) vão junto na publicação.
+const BASE = raiz.dataset.base || `/processo/${N}/despacho`;
+const extras = () => { const o = {}; $$('[data-x]', raiz).forEach(e => { if (e.type === 'radio') { if (e.checked) o[e.dataset.x] = e.value; } else o[e.dataset.x] = e.value; }); return o; };
 const F = nome => $('[data-f="' + nome + '"]', raiz);
 const R = id => $('[data-r="' + id + '"]', folha);
 const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -110,7 +113,7 @@ async function salvar(manual) {
   if (!sujo && !manual) return true;
   salvando = true; sujo = false; status('Salvando…');
   try {
-    const r = await fetch(`/processo/${N}/despacho/rascunho`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(coleta()) });
+    const r = await fetch(`${BASE}/rascunho`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(coleta()) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.erro || 'Falha ao salvar.');
     status('Rascunho salvo às ' + hora()); return true;
@@ -250,10 +253,10 @@ const ACOES = {
   salvar: () => salvar(true),
   imprimir: () => { empurra(); window.print(); },
   publicar: async () => {
-    if (!confirm('Publicar nos autos? O documento aparecerá nas movimentações do processo e não poderá mais ser editado (apenas excluído pela administração).')) return;
+    if (!confirm(raiz.dataset.confirma || 'Publicar nos autos? O documento aparecerá nas movimentações do processo e não poderá mais ser editado (apenas excluído pela administração).')) return;
     status('Publicando…'); sujo = false; clearTimeout(tSalva);
     try {
-      const r = await fetch(`/processo/${N}/despacho/publicar`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(coleta()) });
+      const r = await fetch(`${BASE}/publicar`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ ...coleta(), extra: extras() }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.erro || 'Falha ao publicar.');
       location.href = j.url;
@@ -395,7 +398,7 @@ function atualizaBarra() {
     const el = s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement; if (!el) return;
     const vs = $('[data-act="versalete"]', raiz); if (vs) vs.classList.toggle('on', getComputedStyle(el).fontVariantCaps === 'small-caps');
     const pt = Math.round(parseFloat(getComputedStyle(el).fontSize) * 0.75), ts = $('[data-act="tam"]', raiz); if (ts && [...ts.options].some(o => +o.value === pt)) ts.value = String(pt);
-    const bl = el.closest('p,div'), es = $('[data-act="estilo"]', raiz); if (bl && es && bl.closest('.d-corpo')) { const k = [...bl.classList].find(x => /^d-(pn|nr|tt|st|ci|em|ct|ml)$/.test(x)) || ''; es.value = k; }
+    const bl = el.closest('p,div'), es = $('[data-act="estilo"]', raiz); if (bl && es && bl.closest('.d-corpo')) { const k = [...bl.classList].find(x => /^d-(pn|nr|tt|st|ci|em|ct|ml|vt)$/.test(x)) || ''; es.value = k; }
   });
 }
 

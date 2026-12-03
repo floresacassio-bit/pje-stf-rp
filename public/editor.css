@@ -109,3 +109,20 @@ details.cd.mm{margin-bottom:12px}
   .d-corpo a{color:#000}
 }
 @media (max-width:900px){.eb-fixo{position:static}.pop,.pw:last-child .pop{position:fixed;left:10px;right:10px;top:auto;bottom:10px;min-width:0;max-height:70vh;overflow:auto}}
+
+/* ---------- Voto em sessão virtual (padrão dos votos do STF) ---------- */
+/* Versalete sempre verdadeiro (recurso smcp da fonte); o navegador nunca fabrica um falso reduzindo as maiúsculas */
+.doc{font-synthesis-small-caps:none;font-variant-ligatures:common-ligatures}
+.doc.d-voto .d-cab{margin-bottom:1.4em}
+.doc.d-voto .d-lin{grid-template-columns:5cm 1fr}
+.doc.d-voto .d-tit{font-weight:700}
+.d-corpo p.d-vt{text-align:center;text-indent:0;font-weight:700;letter-spacing:.02em;margin:0 0 1.3em}
+.doc.d-voto .d-corpo p.d-ct{text-decoration:none;margin:1.1em 0 .6em}
+.d-vs b,b.d-vs{font-weight:700}
+.vx-t{margin:0 0 10px;font:14px/1.4 system-ui}
+.vx-l{display:flex;flex-direction:column;gap:4px;font:600 12px system-ui;min-width:260px;flex:1}
+.vx-l input,.vx-l select{font:14px system-ui}
+.eb-linha .vx-l{flex:1 1 420px}
+.vx-f{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 18px}
+.vx-f .op{font:14px system-ui}
+@media print{.doc.d-voto{font-size:13pt}}
