@@ -148,16 +148,6 @@ details.cd.mm{margin-bottom:12px}
 .ata .d-lin{grid-template-columns:5cm 1fr}
 .ata .at-dec{margin:.7em 0 0;text-indent:1cm}
 .ata .at-vazio{text-align:center;font-style:italic}
-/* só na tela: resumo e quadro de votação */
-.at-res{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:0 0 14px}
-.at-res div{background:#fff;border:1px solid #cdd8c2;border-radius:6px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;font:12px system-ui;color:#47563b}
-.at-res b{font:700 22px/1 system-ui;color:#2e5a1c}
-.at-q{margin:.8em 0 0;font:13px/1.4 system-ui;color:#2d3a24;text-indent:0;text-align:left}
-.at-q summary{cursor:pointer;color:#2e5a1c;font-weight:600}
-.at-q ul{margin:.5em 0;padding:0;list-style:none;display:grid;gap:3px}
-.at-q li{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px dotted #cdd8c2;padding:3px 0}
-.at-q li span{color:#555}
-@media (max-width:720px){.at-res{grid-template-columns:repeat(3,1fr)}}
 .ata .at-int{margin:1.1em 0 0;text-indent:0}
 .ata .at-ih{margin:0 0 .6em;text-align:center;font-weight:700;font-variant:small-caps;letter-spacing:.04em;break-after:avoid;border-bottom:1px solid #000;padding-bottom:.2em}
 .ata .at-vh{margin:1.1em 0 .5em;font-weight:700;font-variant:small-caps;text-align:left;break-after:avoid}
