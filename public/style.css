@@ -276,3 +276,4 @@ a.vt:hover .c,a.vt:focus-visible .c{background:var(--v);color:#fff;transform:tra
 a.vt:focus-visible{outline:2px solid var(--v7);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){a.vt,a.vt .c{transition:none}a.vt:hover .c{transform:none}}
 @media print{a.vt{display:none}}
+.cr .em{display:inline;font-size:14px;line-height:1}
