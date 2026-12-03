@@ -1,5 +1,6 @@
 import { html, raw, fmt, limpa, limpaDoc } from './util.js';
 import { dataRP } from '../public/tempo.js';
+import { ehCom, estadoComOk, docComHtml, cssComPagina } from './comdoc.js';
 import { pagina, MIN, NUM, RESP, generoMin, ehPGR as ehPGRf, nomeClasse, polosDe } from './layout.js';
 
 // ---------- Editor de despachos do(a) relator(a) ----------
@@ -110,8 +111,8 @@ export function barra(dados, o = {}) {
   const sep = raw('<span class="sp1" aria-hidden="true"></span>');
   return html`<div class="tl2" role="toolbar" aria-label="Formatação do texto">
 ${bt('undo', 'Desfazer (Ctrl+Z)', SV('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'))}${bt('redo', 'Refazer (Ctrl+Y)', SV('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'))}${sep}
-<select class="se" data-act="estilo" aria-label="Estilo do parágrafo" title="Estilo do parágrafo"><option value="">Parágrafo</option><option value="d-pn">Parágrafo numerado</option><option value="d-nr">Parágrafo sem recuo</option><option value="d-tt">Título de seção</option><option value="d-st">Subtítulo</option><option value="d-ci">Citação (recuada)</option><option value="d-em">Ementa</option><option value="d-ct">Título centralizado</option><option value="d-ml">O Senhor Ministro…</option>${o.voto ? raw('<option value="d-vt">VOTO (título centralizado)</option>') : ''}</select>
-<select class="se tam" data-act="tam" aria-label="Tamanho da fonte (pt)" title="Tamanho da fonte (pt)">${[9, 10, 11, 12, 13, 14, 16, 18, 20, 24].map(n => html`<option value="${n}" ${n === 13 ? raw('selected') : ''}>${n}</option>`)}</select>${sep}
+<select class="se" data-act="estilo" aria-label="Estilo do parágrafo" title="Estilo do parágrafo"><option value="">Parágrafo</option><option value="d-pn">Parágrafo numerado</option><option value="d-nr">Parágrafo sem recuo</option><option value="d-tt">Título de seção</option><option value="d-st">Subtítulo</option><option value="d-ci">Citação (recuada)</option><option value="d-em">Ementa</option><option value="d-ct">Título centralizado</option><option value="d-ml">O Senhor Ministro…</option>${o.voto ? raw('<option value="d-vt">VOTO (título centralizado)</option>') : ''}${o.com ? raw('<option value="d-at">Aviso (texto menor)</option>') : ''}</select>
+<select class="se tam" data-act="tam" aria-label="Tamanho da fonte (pt)" title="Tamanho da fonte (pt)">${[9, 10, 11, 12, 13, 14, 16, 18, 20, 24].map(n => html`<option value="${n}" ${n === (o.tam || 13) ? raw('selected') : ''}>${n}</option>`)}</select>${sep}
 ${bt('bold', 'Negrito (Ctrl+B)', raw('<b>B</b>'))}${bt('italic', 'Itálico (Ctrl+I)', raw('<i>I</i>'))}${bt('underline', 'Sublinhado (Ctrl+U)', raw('<u>U</u>'))}${bt('strikeThrough', 'Riscado', raw('<s>S</s>'))}${bt('versalete', 'Versalete (letras maiúsculas pequenas)', raw('<span class="vsb">Aa</span>'))}${bt('superscript', 'Sobrescrito', raw('x<sup>2</sup>'))}${bt('subscript', 'Subscrito', raw('x<sub>2</sub>'))}${sep}
 <span class="pw">${bt('cor', 'Cor do texto', raw('<span class="ac1">A<i class="bar" data-bar="cor"></i></span>'), 'aria-haspopup="true"')}${pop('cor', html`<div class="swg">${sw(SW_COR, 'cor-v')}</div><button type="button" class="bl" data-act="cor-v" data-val="">Automática</button>`)}</span>
 <span class="pw">${bt('realce', 'Cor de realce', SV('<path d="M9 11l6 6-5 2-4 1 1-4z"/><path d="M14 6l4 4"/>'), 'aria-haspopup="true"')}${pop('realce', html`<div class="swg">${sw(SW_REALCE, 'realce-v')}</div><button type="button" class="bl" data-act="realce-v" data-val="">Sem realce</button>`)}</span>${sep}
@@ -237,13 +238,15 @@ ${barra(dados)}
     await garanteDocs(db);
     const r = await db.prepare('SELECT d.*, a.seq, a.quando, a.titulo FROM documentos d JOIN andamentos a ON a.id=d.andamento_id WHERE d.processo_id=? AND a.seq=?').bind(p.id, seq).first();
     if (!r) return pagina(c, 'Documento não encontrado', 'Documento', html`<div class="cd">Esta movimentação não tem documento formatado.</div>`, 404);
-    let s = null; try { s = estadoOk(JSON.parse(r.estado)); } catch { s = null; }
+    let js = null; try { js = JSON.parse(r.estado); } catch { js = null; }
+    const com = js && ehCom(js.tipo);   // ofício eletrônico ou mandado de intimação: outro modelo de página
+    let s = null; try { s = com ? estadoComOk(js) : estadoOk(js); } catch { s = null; }
     if (!s) return pagina(c, 'Documento', 'Documento', html`<div class="cd">Não foi possível abrir o documento.</div>`, 500);
     const titulo = `${p.classe} ${NUM(p.numero)}`;
-    const corpo = html`${cssPagina(p)}
+    const corpo = html`${com ? cssComPagina(s.tipo) : cssPagina(p)}
 <div class="edr"><div class="eb-acoes no-print"><a class="bs" href="/processo/${p.numero}">← Voltar ao processo</a><span class="sp"></span><span class="eb-st">${r.titulo} · movimentação ${r.seq} · ${fmt(r.quando)}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
 <p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>
-<div class="folha-wrap"><div class="folha"><img class="d-stf" src="/img/stf-titulo.svg" alt="Supremo Tribunal Federal">${docHtml(s, false)}</div></div></div>`;
+<div class="folha-wrap">${com ? html`<div class="folha ${s.tipo === 'OFÍCIO' ? 'f-of' : 'f-man'}">${docComHtml(s, false)}</div>` : html`<div class="folha"><img class="d-stf" src="/img/stf-titulo.svg" alt="Supremo Tribunal Federal">${docHtml(s, false)}</div>`}</div></div>`;
     return pagina(c, `${r.titulo} – ${titulo}`, 'Documento', corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">Processo ${titulo}</a> › ${r.titulo.toLowerCase()}`, css: ['/editor.css'], js: ['/editor.js'], wide: true });
   });
 }

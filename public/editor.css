@@ -155,3 +155,74 @@ details.cd.mm{margin-bottom:12px}
 .ata .at-vt{font-size:12pt;line-height:1.45}
 .ata .at-vt p{text-indent:1cm}
 .ata .at-anx{margin-top:.6em;font-style:italic;text-indent:0!important}
+
+/* ---------- Ofício eletrônico e mandado de intimação (padrão das comunicações do relator no STF) ---------- */
+/* Página A4: o brasão começa a 1,2 cm do topo; Palatino 12 pt com entrelinha de 0,573 cm */
+.folha.f-of{padding:1.2cm 2cm 2.5cm 3cm}
+.folha.f-man{padding:1.2cm 1.84cm 2.5cm 2.8cm}
+.doc.d-com{font:12pt/.573cm 'PJe Pagella','Palatino Linotype',Palatino,'Book Antiqua',serif;text-align:justify}
+.d-com p{text-indent:0}
+.d-com .d-brasao{position:relative;height:2.97cm;pointer-events:none;user-select:none;-webkit-user-select:none}
+.d-com .d-brasao img{position:absolute;display:block}
+.d-com .b-arm{width:2.04cm;height:auto;left:calc(50% - 1.02cm);top:.11cm}
+.d-com .b-tit{width:6.55cm;height:.905cm;left:calc(50% - 3.275cm + .05cm);top:2.2cm}
+.d-com .x-urg{height:.573cm;margin:.83cm 0 0;text-align:right}
+.d-com .x-urg span{display:inline-block;vertical-align:top;margin-top:.105cm;background:#f00;color:#fff;font:700 10.6pt/.44cm Arial,Helvetica,'Liberation Sans',sans-serif;padding:0 1px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.d-com .x-num{text-align:left}
+.d-com .d-tit{margin:0;font-weight:700;text-align:left}
+.d-com .d-cab{margin:0}
+.d-com .d-lin{grid-template-columns:5.3cm 1fr}
+.d-com .d-lin:first-of-type .d-val{font-weight:700}
+.d-com .d-corpo{min-height:1.2cm}
+.d-com .d-corpo p,.d-com .d-corpo>div{margin:0 0 8.1pt;text-indent:0;text-align:justify}
+.d-com .d-corpo p.d-pn,.d-com .d-corpo p.d-nr{text-indent:0}
+.d-com .d-corpo p.d-at{margin:0;font-size:10pt;line-height:.6cm}
+.d-com .d-corpo p.d-ct{text-decoration:none}
+.d-com .d-ass{margin-top:1.2cm}
+.d-com .d-ass p,.d-com .d-ass p:last-child{font-size:12pt;line-height:.62cm}
+.d-com .d-ass p{margin:0;text-align:center}
+.d-com .d-nm{font-weight:400}
+.d-com .d-fn{font-size:12pt}
+.d-com .d-nt{font-style:italic;line-height:.7cm!important}
+
+/* Ofício */
+/* Ofício com autos completos: selo maior, colado ao número. Ofício só com “Referência”: selo menor e número mais abaixo */
+.d-of .x-urg{height:.63cm;margin-top:1.35cm}
+.d-of .x-urg span{margin-top:0;font:400 12pt/.63cm Arial,Helvetica,'Liberation Sans',sans-serif;padding:0 .05cm}
+.d-of .x-num{margin:.06cm 0 0}
+.d-of.c-ref .x-urg{height:.573cm;margin-top:.83cm}
+.d-of.c-ref .x-urg span{margin-top:.105cm;font:700 10.6pt/.44cm Arial,Helvetica,'Liberation Sans',sans-serif;padding:0 1px}
+.d-of.c-ref .x-num{margin-top:1.64cm}
+.d-of .x-data{margin:.73cm 0 0;text-align:right}
+.d-of .x-dest{margin:1.16cm 0 0;text-align:left}
+.d-of .x-dest p{text-align:left}
+.d-of .d-cab{margin-top:.82cm}
+.d-of .d-tit{font-variant:small-caps}
+.d-of .d-lin{grid-template-columns:5.3cm 1fr}
+.d-of .x-ref{margin:.75cm 0 0;font-weight:700;text-align:left}
+.d-of .d-corpo{margin-top:.66cm}
+.d-of.c-ref .d-corpo{margin-top:1.21cm}
+.d-of .d-corpo p{text-indent:1.25cm}
+.d-of .d-corpo p.d-at{text-indent:0}
+.d-of .d-fn{font-style:italic}
+.d-of.d-esp .d-corpo p{margin-bottom:19.5pt}
+
+/* Mandado */
+.d-man .x-urg{margin-top:.6cm}
+.d-man .x-num{margin:.75cm 0 0;text-align:center;font-weight:700}
+.d-man .d-cab{margin-top:1.41cm}
+.d-man .d-tit{margin-bottom:.19cm;text-transform:uppercase;font-variant:normal}
+.d-man .d-lin{grid-template-columns:5.45cm 1fr}
+.d-man .d-corpo{margin-top:1.1cm}
+.d-man .d-corpo p{font-size:12pt}
+.d-man .d-corpo p.d-at{margin-top:.31cm}
+.d-man.d-esp .d-corpo p{margin-bottom:19.5pt}
+
+/* Edição na tela */
+.edr .d-com [contenteditable]:hover{background:#f1f5ec}
+.edr .d-com [contenteditable]:focus{background:#eaf1e1;box-shadow:0 0 0 2px #9fb18f;border-radius:2px}
+.edr .d-com .d-corpo:hover,.edr .d-com .d-corpo:focus{background:none;box-shadow:none}
+.edr .d-com [data-ph]:empty::before{content:attr(data-ph);color:#98a58b;font-style:italic}
+.edr .d-com .x-urg{min-height:.573cm}
+@media print{.edr .d-com [data-ph]:empty::before{content:none}}
+@media print{.folha.f-of,.folha.f-man{padding:0}}
