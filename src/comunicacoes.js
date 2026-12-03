@@ -1,5 +1,5 @@
 import { html, raw, fmt, limpa } from './util.js';
-import { pagina, NUM, RESP, MIN, generoMin, nomeClasse, polosDe } from './layout.js';
+import { pagina, voltar, NUM, RESP, MIN, generoMin, nomeClasse, polosDe } from './layout.js';
 import { esc, tc, lista, dadosProcesso, cabecalhoPadrao, hojeIso, dataExtenso, garanteDocs, barra } from './despacho.js';
 import { KINDS, estadoComOk, docComHtml, cssComPagina } from './comdoc.js';
 
@@ -104,7 +104,7 @@ ${barra(dados, { com: true, tam: 12, formulas: FORMULAS, rotFormulas: of ? 'Fór
 <div class="folha-wrap"><div class="folha ${of ? 'f-of' : 'f-man'}" data-folha>${docComHtml(s, true)}</div></div>
 <p class="nt no-print">Dicas: clique em qualquer parte do documento para editar (inclusive o endereçamento, o número e a assinatura). Os trechos entre colchetes são para preencher. Ctrl+Z/Ctrl+Y desfazem e refazem. Ao imprimir, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés” do navegador. As quebras de página mostradas na tela são aproximadas.</p>
 <form method="post" action="${base}/descartar" class="no-print" data-confirma="Descartar o rascunho e recomeçar do modelo? O texto atual será perdido."><button class="bl">Descartar rascunho e recomeçar</button></form>
-<div class="lkbox no-print"><a class="bs" href="/processo/${p.numero}">← Voltar ao processo</a></div>
+<div class="lkbox no-print">${voltar(`/processo/${p.numero}`, 'Voltar ao processo', `${p.classe} ${NUM(p.numero)}`)}</div>
 </div>`;
     return pagina(c, `${K.nome} – ${titulo}`, K.nome, corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">Processo ${titulo}</a> › Expedir ${K.nome.toLowerCase()}`, css: ['/editor.css'], js: ['/editor.js'], wide: true });
   });

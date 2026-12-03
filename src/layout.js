@@ -129,6 +129,8 @@ const ICONES = {
   sessao: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7.5 10.5l3 3 6-6"/>',
   relogio: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
 };
+// Botão "Voltar" (pílula: círculo com seta + texto + referência): usado nos editores, na ata e na leitura de votos
+export const voltar = (href, rotulo, ref = '') => html`<a class="vt" href="${href}"><span class="c"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></span>${rotulo}${ref ? html` <small>${ref}</small>` : ''}</a>`;
 export const ico = n => raw(`<svg class="ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[n] || ''}</svg>`);
 
 // Perfil de quem está na sessão (para o cabeçalho)

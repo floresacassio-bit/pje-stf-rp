@@ -1,5 +1,5 @@
 import { html, raw, fmt, limpa, limpaDoc } from './util.js';
-import { pagina, MIN, NUM, generoMin, nomeClasse } from './layout.js';
+import { pagina, voltar, MIN, NUM, generoMin, nomeClasse } from './layout.js';
 import { barra, docHtml, clean, esc, tc, lista, dadosProcesso, cabecalhoPadrao, hojeIso } from './despacho.js';
 
 // ---------- Editor de votos em sessão virtual ----------
@@ -143,7 +143,7 @@ ${consulta}
 <div class="folha-wrap"><div class="folha folha-voto" data-folha>${docHtml(est, true)}</div></div>
 <p class="nt no-print">Dicas: clique em qualquer parte do documento para editar (inclusive o título e a tabela de partes). “Versalete” na barra aplica o versalete verdadeiro da fonte: digite o nome com maiúsculas só nas iniciais (ex.: “O Senhor Ministro Luiz Fux (Relator):”). Ctrl+Z/Ctrl+Y desfazem e refazem. Ao imprimir, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés” do navegador. As quebras de página mostradas na tela são aproximadas.</p>
 <div class="acoes no-print" style="gap:10px">${rasc ? html`<form method="post" action="${base}/descartar" data-confirma="Descartar o rascunho e recomeçar do modelo? O texto atual será perdido."><button class="bl">Descartar rascunho e recomeçar</button></form>` : ''}${salvo ? html`<form method="post" action="${base}/remover" data-confirma="Excluir o voto formatado? O botão “Voto” voltará a mostrar o texto digitado (se houver)."><button class="bl">Excluir o voto formatado publicado</button></form>` : ''}</div>
-<div class="lkbox no-print"><a class="bs" href="${volt}">← Voltar ao julgamento</a></div>
+<div class="lkbox no-print">${voltar(volt, 'Voltar ao julgamento', titulo)}</div>
 </div>`;
     return pagina(c, 'Voto formatado – ' + titulo, 'Voto', corpo, 200, { h1: '', crumb: html`<a href="/sessoes">Sessões virtuais</a> › <a href="/sessoes/${s.id}">${nomeSessao(s)}</a> › <a href="${volt}">${titulo}</a> › Redigir voto`, css: ['/editor.css'], js: ['/editor.js'], wide: true });
   });

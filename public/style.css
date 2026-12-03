@@ -258,3 +258,12 @@ a.cl-a:hover,a.cl-a:focus-visible{background:var(--claro)}
 .vanx:focus-visible{outline:2px solid var(--v);outline-offset:2px;border-radius:4px}
 .rec{background:#eef2f9;border:1px solid #9fb2d4;border-left:5px solid #1f4e9c;color:#16315f;border-radius:6px;padding:10px 14px;margin-bottom:16px;font-weight:600}
 .rec-tag{display:inline-block;margin-top:2px;color:#6a5b1a;background:#fff4d6;border:1px solid #d9c27a;border-radius:3px;padding:0 5px;font-size:11px;font-weight:600}
+/* Botão "Voltar": pílula com círculo e seta; o círculo acende e a seta recua um pouco ao passar o mouse */
+a.vt{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 8px;border-radius:999px;color:var(--v);text-decoration:none;font-weight:600;font-size:14px;transition:background .15s}
+a.vt .c{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--claro);color:var(--v);flex:none;transition:transform .15s,background .15s,color .15s}
+a.vt small{font-weight:500;color:var(--mudo);font-size:13px}
+a.vt:hover,a.vt:focus-visible{background:#e9f0e1}
+a.vt:hover .c,a.vt:focus-visible .c{background:var(--v);color:#fff;transform:translateX(-2px)}
+a.vt:focus-visible{outline:2px solid var(--v7);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){a.vt,a.vt .c{transition:none}a.vt:hover .c{transform:none}}
+@media print{a.vt{display:none}}

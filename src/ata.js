@@ -1,6 +1,6 @@
 import { html, raw, limpa, limpaDoc } from './util.js';
 import { dataRP } from '../public/tempo.js';
-import { pagina, NUM, generoMin, nomeClasse } from './layout.js';
+import { pagina, voltar, NUM, generoMin, nomeClasse } from './layout.js';
 import { tc, lista, dadosProcesso, cabecalhoPadrao, esc } from './despacho.js';
 
 // ---------- Ata da sessão virtual ----------
@@ -187,7 +187,7 @@ ${integra(it, vs, relM)}</div>`);
     const cabHtml = html`<div class="at-cab"><p class="at-t1">Sessão virtual ${org.de} ${num}</p>${sx.inicio || sx.fim ? html`<p class="at-t2">Do período de ${dataBR(sx.inicio)}${sx.hIni ? ' ' + sx.hIni : ''}${sx.fim ? ' a ' + dataBR(sx.fim) + (sx.hFim ? ' ' + sx.hFim : '') : ''}</p>` : ''}<p class="at-t3">Ata de julgamento</p><p class="at-t4">${org.nome} · Sessão virtual</p>${enc ? '' : html`<p class="at-prov">Ata provisória: a sessão ainda não foi encerrada</p>`}</div>`;
     const abertura = `Ata da ${sx.numero}ª (${ordinalF(sx.numero)}) sessão virtual ${org.de} do Supremo Tribunal Federal${per ? ', realizada no período de ' + per : ''}.`;
     const corpo = html`<style>@page{size:A4;margin:3.9cm 2cm 2.5cm 4cm;@top-left{content:"SESSÃO VIRTUAL ${raw(org.nome === 'Plenário' ? 'DO PLENÁRIO' : 'DA ' + sigla(org.nome).toUpperCase())} ${raw(num)}";font:700 10.4pt 'PJe Pagella',serif;vertical-align:top;padding-top:2.2cm}@bottom-right{content:counter(page);font:10.4pt 'PJe Pagella',serif;vertical-align:top;padding-top:.5cm}}@page :first{margin-top:3.5cm;@top-left{content:none}@bottom-right{content:none}}</style>
-<div class="edr ata-pg"><div class="eb-acoes no-print"><a class="bs" href="/sessoes/${s.id}">← Voltar à sessão</a><span class="sp"></span><span class="eb-st">${nomeSessao(s)} · ${s.orgao} · ${tag(...STSESSAO[s.status])}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
+<div class="edr ata-pg"><div class="eb-acoes no-print">${voltar(`/sessoes/${s.id}`, 'Voltar à sessão', `${s.numero}-${s.ano}`)}<span class="sp"></span><span class="eb-st">${nomeSessao(s)} · ${s.orgao} · ${tag(...STSESSAO[s.status])}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
 ${enc ? '' : html`<p class="nt no-print">A ata é montada com o que já foi votado e é atualizada até o encerramento. Depois que a presidência encerra a sessão, ela passa a ser definitiva.</p>`}
 <p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>
 <div class="folha-wrap"><div class="folha"><div class="doc ata">${cabHtml}
