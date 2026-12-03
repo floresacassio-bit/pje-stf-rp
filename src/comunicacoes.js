@@ -106,7 +106,7 @@ ${barra(dados, { com: true, tam: 12, formulas: FORMULAS, rotFormulas: of ? 'Fór
 <form method="post" action="${base}/descartar" class="no-print" data-confirma="Descartar o rascunho e recomeçar do modelo? O texto atual será perdido."><button class="bl">Descartar rascunho e recomeçar</button></form>
 <div class="lkbox no-print">${voltar(`/processo/${p.numero}`, 'Voltar ao processo', `${p.classe} ${NUM(p.numero)}`)}</div>
 </div>`;
-    return pagina(c, `${K.nome} – ${titulo}`, K.nome, corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">Processo ${titulo}</a> › Expedir ${K.nome.toLowerCase()}`, css: ['/editor.css'], js: ['/editor.js'], wide: true });
+    return pagina(c, `${K.nome} – ${titulo}`, K.nome, corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">${titulo}</a> › Expedir ${K.nome.toLowerCase()}`, css: ['/editor.css'], js: ['/editor.js'], wide: true });
   });
 
   app.post('/processo/:n/comunicacao/:t/rascunho', async c => {

@@ -357,7 +357,7 @@ app.get('/processo/:n', async c => {
   const ver = podeVer(u, p), titulo = `${p.classe} ${NUM(p.numero)}`;
   let lib0 = null;
   const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${quandoRp(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
-  const OPC = { h1: '', crumb: 'Processo ' + titulo };
+  const OPC = { h1: '', crumb: titulo };
   if (!ver) return pagina(c, titulo, 'Processo', html`${topo()}<div class="cd"><h2>Processo em ${p.sigilo === 'absoluto' ? 'sigilo absoluto' : 'segredo de justiça'}</h2><p>O conteúdo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p></div>`, 200, OPC);
   const partes = (await db.prepare('SELECT * FROM partes WHERE processo_id=? ORDER BY id').bind(p.id).all()).results;
   const adv = p.perfil_id ? await perfilCom(db, p.perfil_id) : null;
