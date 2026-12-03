@@ -31,11 +31,11 @@ export const tc = s => {
 // Rótulos do cabeçalho conforme o polo da classe (REQTE.(S), INTDO.(A/S)…)
 const SIGLA_POLO = { requerente: 'Reqte.(s)', requerido: 'Reqdo.(a/s)', interessado: 'Intdo.(a/s)', autor: 'Autor(a/s)(es)', 'autor/querelante': 'Autor(a/s)(es)', 'réu': 'Réu(é)(s)', 'réu/querelado': 'Réu(é)(s)', agravante: 'Agte.(s)', agravado: 'Agdo.(a/s)', arguente: 'Argte.(s)', arguido: 'Argdo.(a/s)', comunicante: 'Comunicante(s)', suscitante: 'Suscte.(s)', suscitado: 'Suscdo.(a/s)', extraditando: 'Extdo.(a/s)', impetrante: 'Impte.(s)', 'impetrante/paciente': 'Impte.(s)', impetrado: 'Impdo.(a/s)', coator: 'Coator(a/s)(es)', investigado: 'Invest.(a/s)', proponente: 'Propte.(s)', reclamante: 'Reclte.(s)', 'reclamado/interessado/beneficiário': 'Recldo.(a/s)', recorrente: 'Recte.(s)', recorrido: 'Recdo.(a/s)' };
 const siglaPolo = n => SIGLA_POLO[String(n || '').toLowerCase()] || String(n || '') + '(s)';
-const clean = (s, n) => String(s ?? '').replace(/[\r\n\t|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const clean = (s, n) => String(s ?? '').replace(/[\r\n\t|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+export const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // ---------- Dados do processo ----------
-async function dadosProcesso(db, p) {
+export async function dadosProcesso(db, p) {
   const partes = (await db.prepare('SELECT * FROM partes WHERE processo_id=? ORDER BY id').bind(p.id).all()).results;
   const adv = p.perfil_id ? await db.prepare('SELECT p.*, i.funcao FROM perfis p LEFT JOIN institucionais i ON i.perfil_id=p.id WHERE p.id=?').bind(p.perfil_id).first() : null;
   const habs = (await db.prepare('SELECT x.*, i.funcao FROM habilitacoes h JOIN perfis x ON x.id=h.perfil_id LEFT JOIN institucionais i ON i.perfil_id=x.id WHERE h.processo_id=? ORDER BY h.id').bind(p.id).all()).results;
@@ -44,7 +44,7 @@ async function dadosProcesso(db, p) {
 const ehPGR = x => ehPGRf(x.funcao);
 
 // Cabeçalho padrão: relator, polo ativo, advogados, polo passivo, procuradorias (AGU…) e PGR por último
-function cabecalhoPadrao(p, d, relNome, genero) {
+export function cabecalhoPadrao(p, d, relNome, genero) {
   const [pa, pp] = polosDe(p.classe), L = [];
   const nomes = polo => d.partes.filter(x => x.polo === polo).map(x => tc(x.nome));
   L.push({ k: genero === 'f' ? 'Relatora' : 'Relator', v: 'Min. ' + tc(relNome) });
@@ -56,7 +56,7 @@ function cabecalhoPadrao(p, d, relNome, genero) {
   for (const x of todos) if (x.funcao && ehPGR(x) && !d.partes.some(q => ehPGRf(q.nome))) L.push({ k: 'Proc.(a/s)(es)', v: 'Procurador-Geral da República' });
   return L;
 }
-const lista = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1];
+export const lista = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1];
 
 function estadoPadrao(p, d, relNome, tipo = 'DESPACHO', genero = 'm') {
   const data = hojeIso();
@@ -89,8 +89,11 @@ export function estadoOk(b) {
 // HTML do documento (igual no editor, na visualização e na impressão). editavel = campos editáveis do editor.
 export function docHtml(s, editavel = false) {
   const ed = (r, extra = '') => editavel ? raw(` data-r="${r}" contenteditable="plaintext-only" spellcheck="true" ${extra}`) : '';
-  const ass = s.ass || {};
-  return html`<div class="doc${s.esp ? ' d-esp' : ''}"><div class="d-cab" ${editavel ? raw('data-r="dh"') : ''}><p class="d-tit"${ed('dt')}>${s.dt}</p>${(s.linhas || []).map((l, i) => html`<div class="d-lin"><span class="d-rot"${ed('k' + i)}>${l.k}</span><span class="d-val"${ed('v' + i)}>${l.v}</span></div>`)}</div><div class="d-corpo"${editavel ? raw(' data-r="corpo" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do documento" spellcheck="true"') : ''}>${raw(limpaDoc(s.corpo || ''))}</div>${s.dd || editavel ? html`<p class="d-data"${ed('dd')}>${s.dd}</p>` : ''}<div class="d-ass"><p>${editavel ? html`<span class="d-cargo"${ed('ass-cargo')}>${ass.cargo}</span>` : ass.cargo} ${editavel ? html`<b class="d-vs"${ed('ass-nome')}>${ass.nome}</b>` : html`<b class="d-vs">${ass.nome}</b>`}</p><p${editavel ? ed('ass-funcao') : ''}>${ass.funcao}</p>${ass.nota || editavel ? html`<p><i${ed('ass-nota')}>${ass.nota}</i></p>` : ''}</div></div>`;
+  const ass = s.ass || {}, voto = s.tipo === 'VOTO';   // o voto não leva data nem assinatura: termina em "É como voto."
+  const cab = html`<div class="d-cab" ${editavel ? raw('data-r="dh"') : ''}><p class="d-tit"${ed('dt')}>${s.dt}</p>${(s.linhas || []).map((l, i) => html`<div class="d-lin"><span class="d-rot"${ed('k' + i)}>${l.k}</span><span class="d-val"${ed('v' + i)}>${l.v}</span></div>`)}</div>`;
+  const corpo = html`<div class="d-corpo"${editavel ? raw(' data-r="corpo" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do documento" spellcheck="true"') : ''}>${raw(limpaDoc(s.corpo || ''))}</div>`;
+  const fecho = voto ? '' : html`${s.dd || editavel ? html`<p class="d-data"${ed('dd')}>${s.dd}</p>` : ''}<div class="d-ass"><p>${editavel ? html`<span class="d-cargo"${ed('ass-cargo')}>${ass.cargo}</span>` : ass.cargo} ${editavel ? html`<b class="d-vs"${ed('ass-nome')}>${ass.nome}</b>` : html`<b class="d-vs">${ass.nome}</b>`}</p><p${editavel ? ed('ass-funcao') : ''}>${ass.funcao}</p>${ass.nota || editavel ? html`<p><i${ed('ass-nota')}>${ass.nota}</i></p>` : ''}</div>`;
+  return html`<div class="doc${s.esp ? ' d-esp' : ''}${voto ? ' d-voto' : ''}">${cab}${corpo}${fecho}</div>`;
 }
 
 // ---------- Barra de ferramentas ----------
@@ -103,11 +106,11 @@ const FORMULAS = ['Publique-se.', 'Intimem-se.', 'Cumpra-se.', 'Oficie-se.', 'Ce
 const pop = (id, corpo) => html`<div class="pop" data-pop="${id}" hidden>${corpo}</div>`;
 const sw = (arr, act) => arr.map(c => html`<button type="button" class="sw" data-act="${act}" data-val="${c}" style="background:${c}" title="${c}" aria-label="Cor ${c}"></button>`);
 
-function barra(dados) {
+export function barra(dados, o = {}) {
   const sep = raw('<span class="sp1" aria-hidden="true"></span>');
   return html`<div class="tl2" role="toolbar" aria-label="Formatação do texto">
 ${bt('undo', 'Desfazer (Ctrl+Z)', SV('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'))}${bt('redo', 'Refazer (Ctrl+Y)', SV('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'))}${sep}
-<select class="se" data-act="estilo" aria-label="Estilo do parágrafo" title="Estilo do parágrafo"><option value="">Parágrafo</option><option value="d-pn">Parágrafo numerado</option><option value="d-nr">Parágrafo sem recuo</option><option value="d-tt">Título de seção</option><option value="d-st">Subtítulo</option><option value="d-ci">Citação (recuada)</option><option value="d-em">Ementa</option><option value="d-ct">Título centralizado</option><option value="d-ml">O Senhor Ministro…</option></select>
+<select class="se" data-act="estilo" aria-label="Estilo do parágrafo" title="Estilo do parágrafo"><option value="">Parágrafo</option><option value="d-pn">Parágrafo numerado</option><option value="d-nr">Parágrafo sem recuo</option><option value="d-tt">Título de seção</option><option value="d-st">Subtítulo</option><option value="d-ci">Citação (recuada)</option><option value="d-em">Ementa</option><option value="d-ct">Título centralizado</option><option value="d-ml">O Senhor Ministro…</option>${o.voto ? raw('<option value="d-vt">VOTO (título centralizado)</option>') : ''}</select>
 <select class="se tam" data-act="tam" aria-label="Tamanho da fonte (pt)" title="Tamanho da fonte (pt)">${[9, 10, 11, 12, 13, 14, 16, 18, 20, 24].map(n => html`<option value="${n}" ${n === 13 ? raw('selected') : ''}>${n}</option>`)}</select>${sep}
 ${bt('bold', 'Negrito (Ctrl+B)', raw('<b>B</b>'))}${bt('italic', 'Itálico (Ctrl+I)', raw('<i>I</i>'))}${bt('underline', 'Sublinhado (Ctrl+U)', raw('<u>U</u>'))}${bt('strikeThrough', 'Riscado', raw('<s>S</s>'))}${bt('versalete', 'Versalete (letras maiúsculas pequenas)', raw('<span class="vsb">Aa</span>'))}${bt('superscript', 'Sobrescrito', raw('x<sup>2</sup>'))}${bt('subscript', 'Subscrito', raw('x<sub>2</sub>'))}${sep}
 <span class="pw">${bt('cor', 'Cor do texto', raw('<span class="ac1">A<i class="bar" data-bar="cor"></i></span>'), 'aria-haspopup="true"')}${pop('cor', html`<div class="swg">${sw(SW_COR, 'cor-v')}</div><button type="button" class="bl" data-act="cor-v" data-val="">Automática</button>`)}</span>
@@ -117,7 +120,7 @@ ${bt('justifyLeft', 'Alinhar à esquerda', SV('<path d="M3 5h18M3 9h11M3 13h18M3
 ${bt('insertUnorderedList', 'Lista com marcadores', SV('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>'))}${bt('insertOrderedList', 'Lista numerada', raw('<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/><text x="2" y="8" font-size="7" fill="currentColor" font-family="sans-serif">1</text><text x="2" y="14" font-size="7" fill="currentColor" font-family="sans-serif">2</text><text x="2" y="20" font-size="7" fill="currentColor" font-family="sans-serif">3</text></svg>'))}${bt('outdent', 'Diminuir recuo', SV('<path d="M3 5h18M11 10h10M11 15h10M3 20h18M7 9l-4 3 4 3z"/>'))}${bt('indent', 'Aumentar recuo', SV('<path d="M3 5h18M11 10h10M11 15h10M3 20h18M3 9l4 3-4 3z"/>'))}${sep}
 <span class="pw">${bt('espaco', 'Espaçamento entre linhas e parágrafos', SV('<path d="M21 6h-9M21 12h-9M21 18h-9M6 4v16M3 7l3-3 3 3M3 17l3 3 3-3"/>'), 'aria-haspopup="true"')}${pop('espaco', html`<div class="ph1">Entre linhas</div><div class="lnh">${['1', '1.15', '1.5', '2'].map(v => html`<button type="button" class="bs" data-act="lh" data-val="${v}">${v.replace('.', ',')}</button>`)}<button type="button" class="bs" data-act="lh" data-val="">Padrão</button></div><div class="ph1">Espaço antes do parágrafo</div><div class="lnh">${['0', '6', '12', '19.5'].map(v => html`<button type="button" class="bs" data-act="mt" data-val="${v}">${v === '19.5' ? '1 linha' : v + ' pt'}</button>`)}<button type="button" class="bs" data-act="mt" data-val="">Padrão</button></div><div class="ph1">Espaço depois do parágrafo</div><div class="lnh">${['0', '6', '12', '19.5'].map(v => html`<button type="button" class="bs" data-act="mb" data-val="${v}">${v === '19.5' ? '1 linha' : v + ' pt'}</button>`)}<button type="button" class="bs" data-act="mb" data-val="">Padrão</button></div><div class="ph1">Primeira linha</div><div class="lnh"><button type="button" class="bs" data-act="recuo1">Alternar recuo de 1 cm</button></div>`)}</span>
 ${bt('limpar', 'Limpar formatação', SV('<path d="M4 7V4h16v3M9 20h6M12 4v16"/><path d="M15 15l6 6M21 15l-6 6"/>'))}${sep}
-<span class="pw">${bt('inserir', 'Inserir símbolos, fórmulas e dados do processo', raw('<span class="ins">Inserir ▾</span>'), 'aria-haspopup="true"')}${pop('inserir', html`<div class="ph1">Símbolos</div><div class="simb">${SIMBOLOS.map(x => html`<button type="button" class="bs" data-act="ins" data-val="${x}">${x}</button>`)}</div><div class="ph1">Fórmulas do despacho</div><div class="frm">${FORMULAS.map(x => html`<button type="button" class="bl" data-act="ins" data-val="${x}">${x}</button>`)}</div><div class="ph1">Dados do processo</div><div class="frm">${dados.map(([r, v]) => html`<button type="button" class="bl" data-act="ins" data-val="${v}">${r}: <b>${v}</b></button>`)}</div>`)}</span>
+<span class="pw">${bt('inserir', 'Inserir símbolos, fórmulas e dados do processo', raw('<span class="ins">Inserir ▾</span>'), 'aria-haspopup="true"')}${pop('inserir', html`<div class="ph1">Símbolos</div><div class="simb">${SIMBOLOS.map(x => html`<button type="button" class="bs" data-act="ins" data-val="${x}">${x}</button>`)}</div><div class="ph1">${o.rotFormulas || 'Fórmulas do despacho'}</div><div class="frm">${(o.formulas || FORMULAS).map(x => html`<button type="button" class="bl" data-act="ins" data-val="${x}">${x}</button>`)}</div><div class="ph1">Dados do processo</div><div class="frm">${dados.map(([r, v]) => html`<button type="button" class="bl" data-act="ins" data-val="${v}">${r}: <b>${v}</b></button>`)}</div>`)}</span>
 </div>`;
 }
 

@@ -1,4 +1,5 @@
 import { html, raw, fmt, limpa } from './util.js';
+import { registraVotos, folhaVoto, podeVoto, votosFormatados } from './votos.js';
 import { pagina, tag, rte, MIN, NUM, RESP, funcaoMin, ico, AVATAR, CLIPE } from './layout.js';
 
 // ---------- Sessões virtuais: pauta, votos e placar ----------
@@ -35,6 +36,8 @@ export const garanteSessoes = db => tab ||= db.batch([
   db.prepare('CREATE TABLE IF NOT EXISTS arquivo_partes(arquivo_id INTEGER NOT NULL, n INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY(arquivo_id, n))'),
   db.prepare('CREATE TABLE IF NOT EXISTS voto_anexos(id INTEGER PRIMARY KEY AUTOINCREMENT, pauta_id INTEGER NOT NULL REFERENCES pauta(id) ON DELETE CASCADE, ministro_id INTEGER NOT NULL, arquivo_id INTEGER NOT NULL, titulo TEXT NOT NULL, UNIQUE(pauta_id, ministro_id))'),
   db.prepare('CREATE INDEX IF NOT EXISTS ix_vanx_a ON voto_anexos(arquivo_id)'),
+  // Voto redigido no editor do site (documento formatado no padrão dos votos do STF): um por ministro em cada item da pauta
+  db.prepare('CREATE TABLE IF NOT EXISTS voto_docs(pauta_id INTEGER NOT NULL REFERENCES pauta(id) ON DELETE CASCADE, ministro_id INTEGER NOT NULL, estado TEXT NOT NULL, atualizado TEXT NOT NULL, PRIMARY KEY(pauta_id, ministro_id))'),
   db.prepare(SQL_LIB),
   db.prepare('CREATE INDEX IF NOT EXISTS ix_lib_p ON liberacoes(processo_id, status)'),
   db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS ux_lib_ativa ON liberacoes(processo_id) WHERE status='liberado'"),
@@ -427,8 +430,16 @@ export function registraSessoes(app, d) {
     const v = doRelator ? null : await db.prepare('SELECT * FROM votos WHERE pauta_id=? AND ministro_id=?').bind(it.id, mid).first();
     const ax = autor && qual !== 'relatorio' ? (await anexosDe(db, 'pauta_id=? AND ministro_id=?', it.id, autor.id)).get(chaveAnx(it.id, autor.id)) : null;
     const texto = qual === 'relatorio' ? it.relatorio : doRelator ? it.voto : v && v.texto;
-    if (!autor || (!doRelator && !v) || !(texto || ax)) return pagina(c, 'Não encontrado', 'Sessões virtuais', html`<div class="cd">Este ${qual === 'relatorio' ? 'relatório' : 'voto'} não existe ou ainda não foi publicado. <a href="${volta}">Voltar ao julgamento</a></div>`, 404, { crumb: crumb('não encontrado'), h1: titulo });
+    const doc = autor && qual !== 'relatorio' ? await db.prepare('SELECT estado, atualizado FROM voto_docs WHERE pauta_id=? AND ministro_id=?').bind(it.id, autor.id).first() : null;
+    if (!autor || (!doRelator && !v) || !(texto || ax || doc)) return pagina(c, 'Não encontrado', 'Sessões virtuais', html`<div class="cd">Este ${qual === 'relatorio' ? 'relatório' : 'voto'} não existe ou ainda não foi publicado. <a href="${volta}">Voltar ao julgamento</a></div>`, 404, { crumb: crumb('não encontrado'), h1: titulo });
     const nome = qual === 'relatorio' ? 'Relatório' : doRelator ? 'Voto do(a) relator(a)' : 'Voto';
+    if (doc) {
+      // Voto redigido no editor: folha no padrão dos votos do STF, para ler e imprimir / salvar em PDF
+      const editar = podeVoto(u, s, it, autor, gere(u)) ? html`<a class="bs" href="${volta}/voto/${autor.id}/editor">Editar voto formatado</a>` : '';
+      const barra = html`<div class="eb-acoes no-print"><a class="bs" href="${volta}">← Voltar ao julgamento</a><span class="sp"></span><span class="eb-st">${nome} · ${MIN(autor.nome)}${v ? ' · ' + ROT[v.tipo] : ''} · ${fmt(doc.atualizado)}</span>${editar}<button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div><p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>`;
+      const folha = folhaVoto(it, doc.estado, barra);
+      if (folha) return pagina(c, `${nome} – ${titulo}`, nome, folha, 200, { crumb: crumb(nome.toLowerCase()), h1: '', css: ['/editor.css'], js: ['/editor.js'], wide: true });
+    }
     const corpo = html`<div class="sv-h">${fotoImg(autor, fotos)}<div class="sv-b"><h2 class="sv-t">${nome}</h2><dl class="kv"><dt>Ministro(a):</dt><dd>${MIN(autor.nome)}</dd>${v ? html`<dt>Voto:</dt><dd>${ROT[v.tipo]}${v.tipo === 'acompanho_div' && mapa.get(v.acompanha_id) ? html` – ${MIN(mapa.get(v.acompanha_id).nome)}` : ''}</dd>` : ''}${doRelator && it.proposta ? html`<dt>Proposta:</dt><dd>${it.proposta}</dd>` : ''}<dt>Processo:</dt><dd><a href="/processo/${it.numero}">${titulo}</a></dd><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd></dl></div></div>
 <article class="leitura">${texto ? raw(limpa(texto)) : html`<p class="vazio">Este voto foi enviado apenas em arquivo.</p>`}</article>${ax ? anexoLinha(ax) : ''}<p style="margin-top:16px"><a class="bs" href="${volta}">← Voltar ao julgamento</a></p>`;
     return pagina(c, `${nome} – ${titulo}`, nome, corpo, 200, { crumb: crumb(nome.toLowerCase()), h1: '' });
@@ -444,7 +455,7 @@ export function registraSessoes(app, d) {
     const rel = mapa.get(it.relator_id);
     if (!verItem(u, it)) return pagina(c, titulo, titulo, html`<div class="sv-h"><div class="sv-b"><dl class="kv"><dt>Processo:</dt><dd>${titulo}</dd><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd></dl></div></div><div class="cd"><h2>Conteúdo restrito</h2><p>Este processo tramita sob segredo de justiça. Os votos só podem ser vistos pelos ministros, pelas partes e pela administração.</p></div>`, 200, { crumb, h1: titulo });
     const votos = (await db.prepare('SELECT * FROM votos WHERE pauta_id=? ORDER BY id').bind(it.id).all()).results.filter(v => mapa.has(v.ministro_id));
-    const anx = await anexosDe(db, 'pauta_id=?', it.id), anxDe = mid => anx.get(chaveAnx(it.id, mid));
+    const anx = await anexosDe(db, 'pauta_id=?', it.id), anxDe = mid => anx.get(chaveAnx(it.id, mid)), docs = await votosFormatados(db, it.id);
     const p = placarDe(it, votos, ms), votoDe = new Map(votos.map(v => [v.ministro_id, v]));
     const g = gere(u), sAberta = s.status === 'aberta', emJulg = it.status === 'em_julgamento';
     const aberto = sAberta && emJulg && !!it.proposta;
@@ -454,7 +465,7 @@ export function registraSessoes(app, d) {
     const divs = votos.filter(v => v.tipo === 'diverjo');
 
     // Caixas de votos
-    const linha = (m, v) => { const ax = anxDe(m.id); return html`<div class="pm ${v && v.tipo === 'diverjo' ? 'dvx' : ''}">${fotoImg(m, fotos)}<div class="pt"><div class="nm">${MIN(m.nome)}</div>${v && v.tipo === 'acompanho_div' ? html`<small class="fn">Acompanha: ${MIN((mapa.get(v.acompanha_id) || {}).nome)}</small>` : ''}${v && (v.texto || ax) ? html`<div class="vbtn">${btnVoto(`/sessoes/${s.id}/item/${it.id}/voto/${m.id}`, ax, !!v.texto)}</div>` : ''}</div></div>`; };
+    const linha = (m, v) => { const ax = anxDe(m.id); return html`<div class="pm ${v && v.tipo === 'diverjo' ? 'dvx' : ''}">${fotoImg(m, fotos)}<div class="pt"><div class="nm">${MIN(m.nome)}</div>${v && v.tipo === 'acompanho_div' ? html`<small class="fn">Acompanha: ${MIN((mapa.get(v.acompanha_id) || {}).nome)}</small>` : ''}${v && (v.texto || ax || docs.has(m.id)) ? html`<div class="vbtn">${btnVoto(`/sessoes/${s.id}/item/${it.id}/voto/${m.id}`, ax, !!v.texto || docs.has(m.id))}</div>` : ''}</div></div>`; };
     const caixa = (tipo, titulo, cls, vazio) => {
       const l = votos.filter(v => v.tipo === tipo);
       if (!l.length && !vazio) return '';
@@ -463,7 +474,7 @@ export function registraSessoes(app, d) {
     const impl = votos.filter(v => v.tipo === 'impedido' || v.tipo === 'suspeito');
     const aguardando = ms.filter(m => m.id !== it.relator_id && m.status === 'ativo' && !votoDe.has(m.id));
     const axRel = rel ? anxDe(rel.id) : null;
-    const relatorBox = html`<div class="pn-b rl"><h3>Relator(a)</h3>${rel ? html`<div class="pm">${fotoImg(rel, fotos)}<div class="pt"><div class="nm">${MIN(rel.nome)}</div></div></div>` : ''}${it.proposta ? html`<div class="rl-d">${it.relatorio ? btnLeitura(`/sessoes/${s.id}/item/${it.id}/relatorio`, 'Relatório') : ''}${it.voto || axRel ? btnVoto(`/sessoes/${s.id}/item/${it.id}/voto/${it.relator_id}`, axRel, !!it.voto) : ''}</div>` : html`<p class="vazio">O(A) relator(a) ainda não publicou a proposta de voto.</p>`}</div>`;
+    const relatorBox = html`<div class="pn-b rl"><h3>Relator(a)</h3>${rel ? html`<div class="pm">${fotoImg(rel, fotos)}<div class="pt"><div class="nm">${MIN(rel.nome)}</div></div></div>` : ''}${it.proposta ? html`<div class="rl-d">${it.relatorio ? btnLeitura(`/sessoes/${s.id}/item/${it.id}/relatorio`, 'Relatório') : ''}${it.voto || axRel || docs.has(it.relator_id) ? btnVoto(`/sessoes/${s.id}/item/${it.id}/voto/${it.relator_id}`, axRel, !!it.voto || docs.has(it.relator_id)) : ''}</div>` : html`<p class="vazio">O(A) relator(a) ainda não publicou a proposta de voto.</p>`}</div>`;
     const proposta = it.proposta ? html`<h2 class="sv-t">${it.proposta}</h2>` : html`<h2 class="sv-t vazio">Aguardando o voto do(a) relator(a)</h2>`;
     const topo = html`<div class="sv-h">${rel ? fotoImg(rel, fotos) : ''}<div class="sv-b">${proposta}<dl class="kv"><dt>Relator(a):</dt><dd>${MIN(rel && rel.nome)}</dd><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd><dt>Processo:</dt><dd><a href="/processo/${it.numero}">${titulo}</a></dd><dt>Data início:</dt><dd>${dia(s.inicio)}</dd><dt>Data prevista fim:</dt><dd>${dia(s.fim)}</dd>${it.tipo === 'referendo' ? html`<dt>Natureza:</dt><dd>${tag('REFERENDO DE MEDIDA CAUTELAR', 'b')}</dd>` : ''}<dt>Situação:</dt><dd>${situacao(it, mapa)}</dd></dl></div></div>`;
     const placarHtml = html`<div class="cd"><h2>Placar</h2><div class="pc"><div class="pc1 a"><b>${p.a}</b><small>Com o(a) relator(a)</small></div><div class="pc1 d"><b>${p.d}</b><small>Divergência</small></div><div class="pc1"><b>${p.imp}</b><small>Impedidos/suspeitos</small></div><div class="pc1"><b>${p.pend}</b><small>Aguardando</small></div></div>${barra(p)}<p class="nt" style="margin:10px 0 0">${it.resultado ? html`<b>${RESULT[it.resultado]}</b> (${p.a} × ${p.d}).` : p.formada === 'relator' ? html`<b>Maioria formada com o(a) relator(a)</b> (${p.maioria} de ${p.aptos} votos necessários).` : p.formada === 'divergencia' ? html`<b>Maioria formada pela divergência</b> (${p.maioria} de ${p.aptos} votos necessários).` : html`Maioria: ${p.maioria} de ${p.aptos} votos. Ainda não formada.`}${p.quorum ? html` <small class="fn">Quórum exigido: maioria absoluta dos membros do Tribunal, ${p.maioria} votos, mesmo que haja impedidos.</small>` : ''}</p></div>`;
@@ -474,11 +485,12 @@ export function registraSessoes(app, d) {
     if (u && u.ministro && u.ministro.id === it.relator_id && sAberta && emJulg) votar = html`<div class="cd"><p class="nt" style="margin:0">Você é o(a) relator(a): o seu voto é a proposta acima.</p></div>`;
     else if (aberto && (eu || npcs.length)) {
       const meu = eu ? votoDe.get(eu.id) : null;
-      votar = html`${eu ? html`<div class="cd"><h2>Seu voto – ${MIN(eu.nome)}</h2>${votoForm(eu, meu, false)}<div class="acoes" style="margin-top:12px">${meu ? html`<form method="post" action="/sessoes/${s.id}/item/${it.id}/voto/remover"><button class="bs">Retirar meu voto</button></form>` : ''}<form method="post" action="/sessoes/${s.id}/item/${it.id}/vista" data-confirma="Pedir vista suspende o julgamento deste processo na sessão. Confirmar?"><button class="bs">Pedir vista</button></form><form method="post" action="/sessoes/${s.id}/item/${it.id}/destaque" data-confirma="Destacar retira o processo do julgamento virtual. Confirmar?"><button class="bs">Destacar</button></form></div></div>` : ''}${npcs.length ? html`<div class="cd"><h2>Votar por ministro NPC (presidência/administração)</h2>${votoForm(null, null, true)}</div>` : ''}`;
+      votar = html`${eu ? html`<div class="cd"><h2>Seu voto – ${MIN(eu.nome)}</h2>${votoForm(eu, meu, false)}<div class="acoes" style="margin-top:12px"><a class="bs" href="/sessoes/${s.id}/item/${it.id}/voto/${eu.id}/editor" title="Escrever o voto no editor, com formatação no padrão dos votos do STF">${docs.has(eu.id) ? 'Editar' : 'Redigir'} voto formatado</a>${meu ? html`<form method="post" action="/sessoes/${s.id}/item/${it.id}/voto/remover"><button class="bs">Retirar meu voto</button></form>` : ''}<form method="post" action="/sessoes/${s.id}/item/${it.id}/vista" data-confirma="Pedir vista suspende o julgamento deste processo na sessão. Confirmar?"><button class="bs">Pedir vista</button></form><form method="post" action="/sessoes/${s.id}/item/${it.id}/destaque" data-confirma="Destacar retira o processo do julgamento virtual. Confirmar?"><button class="bs">Destacar</button></form></div></div>` : ''}${npcs.length ? html`<div class="cd"><h2>Votar por ministro NPC (presidência/administração)</h2>${votoForm(null, null, true)}<form method="get" action="/sessoes/${s.id}/item/${it.id}/editor-voto" class="acoes" style="margin-top:12px;align-items:flex-end"><label>Redigir voto formatado de<select name="ministro_id" required><option value="">Escolha…</option>${npcs.map(x => html`<option value="${x.id}">${MIN(x.nome)}${docs.has(x.id) ? ' (já tem voto formatado)' : ''}</option>`)}</select></label><button class="bs">Abrir editor</button></form></div>` : ''}`;
     } else if (u && u.ministro && !aberto && s.status !== 'encerrada') {
       votar = html`<div class="cd"><p class="nt" style="margin:0">${!emJulg ? 'Este item não está em julgamento.' : !it.proposta ? 'A votação deste item começa quando o(a) relator(a) publicar a proposta de voto.' : 'A sessão ainda não foi aberta para votação.'}</p></div>`;
     }
-    const relForm = podeRelatar ? html`<details class="cd mm"${!it.proposta ? raw(' open') : ''}><summary>${it.proposta ? 'Editar proposta de voto do(a) relator(a)' : 'Publicar proposta de voto do(a) relator(a)'}</summary><form method="post" action="/sessoes/${s.id}/item/${it.id}/proposta" style="margin-top:12px"><label>Proposta (resumo do voto, ex.: “Julgo improcedente a presente ação direta de inconstitucionalidade.”)<input name="proposta" required maxlength="300" value="${it.proposta || ''}"></label><p class="nt">O resumo aparece no painel e na pauta. Se quiser, escreva o voto no campo “Voto” abaixo ou anexe o voto formatado em arquivo.</p>${rte('relatorio', 'Relatório', it.relatorio)}${rte('voto', 'Voto', it.voto)}${campoAnexo('anx-rel', axRel)}<button class="btn">${it.proposta ? 'Salvar proposta' : 'Publicar proposta'}</button></form></details>` : '';
+    const relEd = podeRelatar && rel ? html`<div class="cd"><h2>Voto do(a) relator(a)</h2><p class="nt" style="margin:0 0 10px">Redija o relatório e o voto no editor, com a formatação dos votos do STF (classe e partes, versalete verdadeiro, parágrafos recuados), e publique junto com a proposta.</p><a class="btn" href="/sessoes/${s.id}/item/${it.id}/voto/${rel.id}/editor">${docs.has(rel.id) ? 'Editar' : 'Redigir'} voto formatado</a></div>` : '';
+    const relForm = podeRelatar ? html`${relEd}<details class="cd mm"${!it.proposta ? raw(' open') : ''}><summary>${it.proposta ? 'Editar proposta de voto do(a) relator(a)' : 'Publicar proposta de voto do(a) relator(a)'}</summary><form method="post" action="/sessoes/${s.id}/item/${it.id}/proposta" style="margin-top:12px"><label>Proposta (resumo do voto, ex.: “Julgo improcedente a presente ação direta de inconstitucionalidade.”)<input name="proposta" required maxlength="300" value="${it.proposta || ''}"></label><p class="nt">O resumo aparece no painel e na pauta. Se quiser, escreva o voto no campo “Voto” abaixo ou anexe o voto formatado em arquivo.</p>${rte('relatorio', 'Relatório', it.relatorio)}${rte('voto', 'Voto', it.voto)}${campoAnexo('anx-rel', axRel)}<button class="btn">${it.proposta ? 'Salvar proposta' : 'Publicar proposta'}</button></form></details>` : '';
     const presid = g && s.status !== 'encerrada' ? html`<div class="cd"><h2>Presidência</h2><div class="acoes">${emJulg || it.status === 'vista' || it.status === 'destacado' ? html`<form method="post" action="/sessoes/${s.id}/item/${it.id}/retirar" data-confirma="Retirar este processo da pauta?"><button class="bs">Retirar de pauta</button></form>` : ''}${['vista', 'destacado', 'retirado', 'adiado'].includes(it.status) ? html`<form method="post" action="/sessoes/${s.id}/item/${it.id}/reabrir"><button class="bs">Voltar ao julgamento</button></form>` : ''}</div></div>` : '';
     return pagina(c, titulo, titulo, html`${topo}${placarHtml}<div class="pn-g">${relatorBox}${caixa('acompanho', 'Acompanho o(a) Relator(a)', 'ok', true)}${caixa('ressalvas', 'Acompanho o(a) Relator(a) com ressalvas', 'ok')}${caixa('diverjo', 'Divirjo do(a) Relator(a)', 'dv', true)}${caixa('acompanho_div', 'Acompanho a divergência', 'dv')}${impl.length ? html`<div class="pn-b"><h3>Impedidos e suspeitos</h3>${impl.map(v => html`<div class="pm">${fotoImg(mapa.get(v.ministro_id), fotos)}<div class="pt"><div class="nm">${MIN(mapa.get(v.ministro_id).nome)}</div><small class="fn">${ROT[v.tipo]}</small></div></div>`)}</div>` : ''}${emJulg && s.status !== 'encerrada' ? html`<div class="pn-b ag"><h3>Aguardando voto</h3>${aguardando.length ? aguardando.map(m => html`<div class="pm">${fotoImg(m, fotos)}<div class="pt"><div class="nm">${MIN(m.nome)}</div></div></div>`) : html`<p class="vazio">Todos já votaram.</p>`}</div>` : ''}</div>${relForm}${votar}${presid}`, 200, { crumb, h1: titulo, sub: `${nomeSessao(s)} – ${s.orgao}` });
   });
@@ -495,6 +507,8 @@ export function registraSessoes(app, d) {
     return fn(c, ctx);
   });
   const nega = c => c.text('Acesso negado.', 403);
+
+  registraVotos(app, { carregaItem, ministrosTodos, gere, aud, nomeSessao, garanteSessoes, volta, podeVer });
 
   agir('proposta', ({ u, s, it, mapa }) => {
     const rel = mapa.get(it.relator_id);
@@ -535,6 +549,8 @@ export function registraSessoes(app, d) {
       const antes = votos.find(v => v.ministro_id === m.id);
       if (antes && antes.tipo === 'diverjo' && tipo !== 'diverjo' && votos.some(v => v.tipo === 'acompanho_div' && v.acompanha_id === m.id)) return falha(c, 'Há ministros que acompanham essa divergência. Ela não pode ser retirada agora.');
       const ax = await opsAnexo(db, it.id, m.id, novo, remover);
+      // Se o voto muda de tipo ou ganha texto/anexo novo, o documento formatado antigo deixa de valer
+      if ((antes && antes.tipo !== tipo) || !vazio || novo) ax.push(db.prepare('DELETE FROM voto_docs WHERE pauta_id=? AND ministro_id=?').bind(it.id, m.id));
       await db.batch([db.prepare('INSERT INTO votos(pauta_id,ministro_id,tipo,acompanha_id,texto,quando) VALUES(?,?,?,?,?,?) ON CONFLICT(pauta_id,ministro_id) DO UPDATE SET tipo=excluded.tipo,acompanha_id=excluded.acompanha_id,texto=excluded.texto,quando=excluded.quando').bind(it.id, m.id, tipo, acompanha, texto, agora()), ...ax]);
       await aud(c, 'voto', `${it.classe} ${NUM(it.numero)}: ${MIN(m.nome)} – ${ROT[tipo]}${novo ? ' (com voto anexado)' : ''}`, porNpc);
       return volta(c, `/sessoes/${s.id}/item/${it.id}`, 'Voto registrado.');
@@ -544,7 +560,7 @@ export function registraSessoes(app, d) {
     async (c, { u, db, s, it }) => {
       const votos = (await db.prepare('SELECT * FROM votos WHERE pauta_id=?').bind(it.id).all()).results;
       if (votos.some(v => v.tipo === 'acompanho_div' && v.acompanha_id === u.ministro.id)) return falha(c, 'Há ministros que acompanham a sua divergência. O voto não pode ser retirado agora.');
-      await db.batch([...(await opsAnexo(db, it.id, u.ministro.id, null, true)), db.prepare('DELETE FROM votos WHERE pauta_id=? AND ministro_id=?').bind(it.id, u.ministro.id)]);
+      await db.batch([...(await opsAnexo(db, it.id, u.ministro.id, null, true)), db.prepare('DELETE FROM voto_docs WHERE pauta_id=? AND ministro_id=?').bind(it.id, u.ministro.id), db.prepare('DELETE FROM votos WHERE pauta_id=? AND ministro_id=?').bind(it.id, u.ministro.id)]);
       await aud(c, 'voto retirado', `${it.classe} ${NUM(it.numero)}: ${MIN(u.ministro.nome)}`);
       return volta(c, `/sessoes/${s.id}/item/${it.id}`, 'Voto retirado.');
     });

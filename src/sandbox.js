@@ -7,7 +7,7 @@
 // Se o banco tiver uma tabela que não está aqui, o modo de teste se recusa a abrir (para nunca gravar de verdade).
 export const TABELAS = [
   'perfis', 'ministros', 'processos', 'partes', 'andamentos', 'anexos', 'arquivos', 'arquivo_partes', 'notif',
-  'ministro_fotos', 'sessoes', 'pauta', 'votos', 'voto_anexos', 'liberacoes', 'institucionais', 'habilitacoes',
+  'ministro_fotos', 'sessoes', 'pauta', 'votos', 'voto_anexos', 'voto_docs', 'liberacoes', 'institucionais', 'habilitacoes',
   'inst_tentativas', 'config', 'documentos', 'rascunhos', 'logs',
 ];
 const NOMES = new Set(TABELAS);
