@@ -181,7 +181,7 @@ ${barra(dados)}
 <form method="post" action="/processo/${p.numero}/despacho/descartar" class="no-print" data-confirma="Descartar o rascunho e recomeçar do modelo? O texto atual será perdido."><button class="bl">Descartar rascunho e recomeçar</button></form>
 <div class="lkbox no-print">${voltar(`/processo/${p.numero}`, 'Voltar ao processo', `${p.classe} ${NUM(p.numero)}`)}</div>
 </div>`;
-    return pagina(c, 'Despacho – ' + titulo, 'Despacho', corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">Processo ${titulo}</a> › Redigir ${s.tipo === 'OUTRO' ? 'documento' : s.tipo.toLowerCase()}`, icone: 'documento', css: ['/editor.css'], js: ['/editor.js'], wide: true });
+    return pagina(c, 'Despacho – ' + titulo, 'Despacho', corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">${titulo}</a> › Redigir ${s.tipo === 'OUTRO' ? 'documento' : s.tipo.toLowerCase()}`, icone: 'documento', css: ['/editor.css'], js: ['/editor.js'], wide: true });
   });
 
   app.post('/processo/:n/despacho/rascunho', async c => {
@@ -247,6 +247,6 @@ ${barra(dados)}
 <div class="edr"><div class="eb-acoes no-print">${voltar(`/processo/${p.numero}`, 'Voltar ao processo', `${p.classe} ${NUM(p.numero)}`)}<span class="sp"></span><span class="eb-st">${r.titulo} · movimentação ${r.seq} · ${fmt(r.quando)}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
 <p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>
 <div class="folha-wrap">${com ? html`<div class="folha ${s.tipo === 'OFÍCIO' ? 'f-of' : 'f-man'}">${docComHtml(s, false)}</div>` : html`<div class="folha"><img class="d-stf" src="/img/stf-titulo.svg" alt="Supremo Tribunal Federal">${docHtml(s, false)}</div>`}</div></div>`;
-    return pagina(c, `${r.titulo} – ${titulo}`, 'Documento', corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">Processo ${titulo}</a> › ${r.titulo.toLowerCase()}`, icone: 'documento', css: ['/editor.css'], js: ['/editor.js'], wide: true });
+    return pagina(c, `${r.titulo} – ${titulo}`, 'Documento', corpo, 200, { h1: '', crumb: html`<a href="/processo/${p.numero}">${titulo}</a> › ${r.titulo.toLowerCase()}`, icone: 'documento', css: ['/editor.css'], js: ['/editor.js'], wide: true });
   });
 }
