@@ -147,13 +147,18 @@ const ICONES_TIPO = {
   ata: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12h6M9 16h6"/>',
   documento: ICONES.arq,
 };
-const TIPO_ICONE = [[/extin/i, 'extincao'], [/liminar/i, 'liminar'], [/monocr|decis/i, 'decisao'], [/despacho/i, 'despacho'], [/of[ií]cio/i, 'oficio'], [/mandado/i, 'mandado'], [/voto/i, 'voto'], [/relat[óo]rio/i, 'relatorio'], [/\bata\b/i, 'ata'], [/documento/i, 'documento']];
-const iconeTipo = (t, padrao = '') => { const txt = String(t).replace(/<[^>]+>/g, ''); const m = TIPO_ICONE.find(([re]) => re.test(txt)); const k = m ? m[1] : padrao; return k && ICONES_TIPO[k] ? html`<svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES_TIPO[k])}</svg>` : ''; };
+// Cada etapa da trilha leva o ícone da sua página (os mesmos do menu lateral); processo (ex.: ADPF 01) = papel; documentos = ícone do tipo
+const TIPO_ICONE = [[/^[A-Za-zÀ-ú]{1,8}\s+\d[\d.\-/]*$/, 'documento'], [/extin/i, 'extincao'], [/liminar/i, 'liminar'], [/\bata\b/i, 'ata'], [/monocr|decis/i, 'decisao'], [/despacho/i, 'despacho'], [/of[ií]cio/i, 'oficio'], [/mandado/i, 'mandado'], [/voto/i, 'voto'], [/relat[óo]rio/i, 'relatorio'],
+  [/notifica/i, 'sino'], [/consulta|pesquisa/i, 'busca'], [/sess(ão|ões)/i, 'sessao'], [/sorteio/i, 'raio'], [/processos/i, 'pasta'], [/nova a[cç]ão|protocolar/i, 'nova'], [/painel|administra/i, 'painel'], [/log de|auditoria/i, 'lista'], [/backup/i, 'baixar'], [/ministros|advogados/i, 'usuarios'], [/cadastro/i, 'usuario'], [/acesso|autoridades|aviso|teste/i, 'escudo'], [/^processo$|documento|arquivo/i, 'documento']];
+const ICONES_TODOS = { ...ICONES, ...ICONES_TIPO };
+const iconeTipo = (t, padrao = '') => { const txt = String(t).replace(/<[^>]+>/g, '').replace(/&[#\w]+;/g, ' ').trim(); const m = TIPO_ICONE.find(([re]) => re.test(txt)); const k = m ? m[1] : padrao; return k && ICONES_TODOS[k] ? html`<svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES_TODOS[k])}</svg>` : ''; };
+// Etapa do meio (link): ícone da página antes do texto, com iniciais maiúsculas
+const iniciaisComIcone = e => { const m = /^(<a\b[^>]*>)([\s\S]*)(<\/a>)$/.exec(e); const ic = iconeTipo(e).s; return m ? m[1] + ic + iniciais(m[2]) + m[3] : ic + iniciais(e); };
 const trilha = (sub, crumb, u, iconePadrao = '') => {
   const casa = html`<a class="hm" href="/"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES.inicio)}</svg>${u ? 'Início' : 'PJe'}</a>`;
   if (sub === 'Início') return html`<nav class="cr" aria-label="Você está em"><ol><li aria-current="page"><span class="hm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES.inicio)}</svg>Início</span></li></ol></nav>`;
   const etapas = (crumb ? String(esc(crumb)) : String(esc(sub))).split(' › ');
-  return html`<nav class="cr" aria-label="Você está em"><ol><li>${casa}</li>${etapas.map((e, i) => i === etapas.length - 1 ? html`<li aria-current="page"><span>${iconeTipo(e, iconePadrao)}${raw(iniciais(e))}</span></li>` : html`<li>${raw(iniciais(e))}</li>`)}</ol></nav>`;
+  return html`<nav class="cr" aria-label="Você está em"><ol><li>${casa}</li>${etapas.map((e, i) => i === etapas.length - 1 ? html`<li aria-current="page"><span>${iconeTipo(e, iconePadrao)}${raw(iniciais(e))}</span></li>` : html`<li>${raw(iniciaisComIcone(e))}</li>`)}</ol></nav>`;
 };
 
 // Botão "Voltar" (pílula: círculo com seta + texto + referência): usado nos editores, na ata e na leitura de votos
