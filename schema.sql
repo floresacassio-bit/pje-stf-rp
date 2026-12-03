@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS arquivos(id INTEGER PRIMARY KEY AUTOINCREMENT, nome T
 CREATE TABLE IF NOT EXISTS arquivo_partes(arquivo_id INTEGER NOT NULL, n INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY(arquivo_id, n));
 CREATE TABLE IF NOT EXISTS notif(discord_id TEXT PRIMARY KEY, ate TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ministro_fotos(ministro_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, dados TEXT NOT NULL, atualizado TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS sessoes(id INTEGER PRIMARY KEY AUTOINCREMENT, numero INTEGER NOT NULL, ano INTEGER NOT NULL, orgao TEXT NOT NULL DEFAULT 'Plenário', inicio TEXT, fim TEXT, status TEXT NOT NULL DEFAULT 'agendada', aberta_em TEXT, encerrada_em TEXT, criado TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessoes(id INTEGER PRIMARY KEY AUTOINCREMENT, numero INTEGER NOT NULL, ano INTEGER NOT NULL, orgao TEXT NOT NULL DEFAULT 'Plenário', inicio TEXT, fim TEXT, status TEXT NOT NULL DEFAULT 'agendada', aberta_em TEXT, encerrada_em TEXT, criado TEXT NOT NULL, composicao TEXT);
 CREATE TABLE IF NOT EXISTS pauta(id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL REFERENCES sessoes(id) ON DELETE CASCADE, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, ordem INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'em_julgamento', proposta TEXT, relatorio TEXT, voto TEXT, por_id INTEGER, resultado TEXT, placar TEXT, tipo TEXT NOT NULL DEFAULT 'julgamento');
 CREATE INDEX IF NOT EXISTS ix_pauta_s ON pauta(sessao_id, ordem);
 CREATE INDEX IF NOT EXISTS ix_pauta_p ON pauta(processo_id);

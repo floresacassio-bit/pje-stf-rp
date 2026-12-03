@@ -1,4 +1,5 @@
 import { html, raw, fmt, limpa } from './util.js';
+import { registraAta } from './ata.js';
 import { registraVotos, folhaVoto, podeVoto, votosFormatados } from './votos.js';
 import { pagina, tag, rte, MIN, NUM, RESP, funcaoMin, ico, AVATAR, CLIPE } from './layout.js';
 
@@ -25,7 +26,7 @@ let tab;
 const SQL_LIB = "CREATE TABLE IF NOT EXISTS liberacoes(id INTEGER PRIMARY KEY AUTOINCREMENT, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, tipo TEXT NOT NULL DEFAULT 'julgamento', status TEXT NOT NULL DEFAULT 'liberado', por_id INTEGER, quando TEXT NOT NULL, obs TEXT, encerrada_em TEXT)";
 export const garanteSessoes = db => tab ||= db.batch([
   db.prepare('CREATE TABLE IF NOT EXISTS ministro_fotos(ministro_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, dados TEXT NOT NULL, atualizado TEXT NOT NULL)'),
-  db.prepare("CREATE TABLE IF NOT EXISTS sessoes(id INTEGER PRIMARY KEY AUTOINCREMENT, numero INTEGER NOT NULL, ano INTEGER NOT NULL, orgao TEXT NOT NULL DEFAULT 'Plenário', inicio TEXT, fim TEXT, status TEXT NOT NULL DEFAULT 'agendada', aberta_em TEXT, encerrada_em TEXT, criado TEXT NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS sessoes(id INTEGER PRIMARY KEY AUTOINCREMENT, numero INTEGER NOT NULL, ano INTEGER NOT NULL, orgao TEXT NOT NULL DEFAULT 'Plenário', inicio TEXT, fim TEXT, status TEXT NOT NULL DEFAULT 'agendada', aberta_em TEXT, encerrada_em TEXT, criado TEXT NOT NULL, composicao TEXT)"),
   db.prepare("CREATE TABLE IF NOT EXISTS pauta(id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL REFERENCES sessoes(id) ON DELETE CASCADE, processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, ordem INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'em_julgamento', proposta TEXT, relatorio TEXT, voto TEXT, por_id INTEGER, resultado TEXT, placar TEXT, tipo TEXT NOT NULL DEFAULT 'julgamento')"),
   db.prepare('CREATE INDEX IF NOT EXISTS ix_pauta_s ON pauta(sessao_id, ordem)'),
   db.prepare('CREATE INDEX IF NOT EXISTS ix_pauta_p ON pauta(processo_id)'),
@@ -44,6 +45,9 @@ export const garanteSessoes = db => tab ||= db.batch([
 ]).then(async () => {
   // Bancos criados antes desta versão: a pauta ganha a coluna "tipo" (julgamento ou referendo)
   const tem = async () => (await db.prepare('PRAGMA table_info(pauta)').all()).results.some(x => x.name === 'tipo');
+  // A ata congela a composição do órgão no encerramento da sessão
+  const temComp = async () => (await db.prepare('PRAGMA table_info(sessoes)').all()).results.some(x => x.name === 'composicao');
+  if (!(await temComp())) { try { await db.prepare('ALTER TABLE sessoes ADD COLUMN composicao TEXT').run(); } catch (e) { if (!(await temComp())) throw e; } }
   if (!(await tem())) { try { await db.prepare("ALTER TABLE pauta ADD COLUMN tipo TEXT NOT NULL DEFAULT 'julgamento'").run(); } catch (e) { if (!(await tem())) throw e; } }
   // Movimentações antigas do sistema que ainda trazem remissão a artigo: tira só a remissão (idempotente; pode ser removido depois)
   try {
@@ -320,7 +324,7 @@ export function registraSessoes(app, d) {
     const gestao = g && !enc ? html`<div class="cd"><h2>Presidência</h2><div class="acoes">${!aberta ? html`<form method="post" action="/sessoes/${s.id}/abrir"><button class="btn">Abrir sessão para votação</button></form>` : html`<form method="post" action="/sessoes/${s.id}/encerrar" data-confirma="Encerrar a sessão? O resultado de cada item será proclamado e registrado nas movimentações dos processos."><button class="btn">Encerrar sessão e proclamar resultados</button></form>`}${s.status === 'agendada' ? html`<form method="post" action="/sessoes/${s.id}/excluir" data-confirma="Excluir esta sessão agendada e tirar os processos da pauta?"><button class="bs">Excluir sessão</button></form>` : ''}</div>
 <h2 style="margin-top:20px">Incluir processo em pauta</h2><p class="nt">Só podem ser pautados os processos que o(a) relator(a) liberou para julgamento. Os referendos de cautelar têm prioridade. O processo incluído com menos de cinco dias de antecedência fica registrado como “em mesa”.</p>${tabelaAptos(aptos, u, s.id, s)}<details class="mm" style="margin-top:12px"><summary>Incluir pelo número do processo</summary><form class="il" method="post" action="/sessoes/${s.id}/pautar" style="margin-top:12px"><input name="numero" inputmode="numeric" placeholder="Nº do processo (ex.: 01)" aria-label="Número do processo" required style="min-width:240px"><button class="bs">Incluir em pauta</button></form></details>
 <details class="mm" style="margin-top:16px"><summary>Alterar órgão e datas</summary><form method="post" action="/sessoes/${s.id}/editar" style="margin-top:12px"><div class="gr"><label>Órgão julgador<select name="orgao">${ORGAOS.map(x => html`<option ${x === s.orgao ? 'selected' : ''}>${x}</option>`)}</select></label><label>Início<input type="date" name="inicio" value="${s.inicio || ''}"></label><label>Previsão de término<input type="date" name="fim" value="${s.fim || ''}"></label></div><button class="bs">Salvar</button></form></details></div>` : '';
-    return pagina(c, nomeSessao(s), nomeSessao(s), html`<div class="sv-h"><div><dl class="kv"><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd><dt>Data início:</dt><dd>${dia(s.inicio)}</dd><dt>Data prevista fim:</dt><dd>${dia(s.fim)}</dd>${enc ? html`<dt>Encerrada em:</dt><dd>${fmt(s.encerrada_em)}</dd>` : ''}<dt>Situação:</dt><dd>${tag(...STSESSAO[s.status])}</dd></dl></div></div>${gestao}<div class="cd"><h2>${ico('sessao')} Pauta</h2>${tabela}</div>`, 200, { crumb: html`<a href="/sessoes">Sessões virtuais</a> › ${nomeSessao(s)}`, h1: nomeSessao(s) });
+    return pagina(c, nomeSessao(s), nomeSessao(s), html`<div class="sv-h"><div><dl class="kv"><dt>Órgão Julgador:</dt><dd>${s.orgao}</dd><dt>Lista:</dt><dd>${s.numero}-${s.ano}</dd><dt>Data início:</dt><dd>${dia(s.inicio)}</dd><dt>Data prevista fim:</dt><dd>${dia(s.fim)}</dd>${enc ? html`<dt>Encerrada em:</dt><dd>${fmt(s.encerrada_em)}</dd>` : ''}<dt>Situação:</dt><dd>${tag(...STSESSAO[s.status])}</dd></dl></div></div><div class="acoes" style="margin:0 0 14px"><a class="bs" href="/sessoes/${s.id}/ata">${ico('arq')} Ata da sessão${enc ? '' : ' (provisória)'}</a></div>${gestao}<div class="cd"><h2>${ico('sessao')} Pauta</h2>${tabela}</div>`, 200, { crumb: html`<a href="/sessoes">Sessões virtuais</a> › ${nomeSessao(s)}`, h1: nomeSessao(s) });
   });
   app.post('/sessoes/:id/editar', async c => {
     const u = c.get('u'), db = c.env.DB; if (!gere(u)) return c.text('Acesso negado.', 403);
@@ -403,10 +407,11 @@ export function registraSessoes(app, d) {
       ops.push(db.prepare('UPDATE pauta SET status=?, resultado=?, placar=? WHERE id=?').bind(status, res, JSON.stringify(p), it.id), mov(db, it.processo_id, titulo, `${nomeSessao(s)} – ${s.orgao}. ${txt(texto, 600)}`, 'SISTEMA PJe'));
       if (status === 'julgado') ops.push(consome(it.processo_id));
     }
-    ops.push(db.prepare("UPDATE sessoes SET status='encerrada', encerrada_em=? WHERE id=?").bind(agora(), s.id));
+    const comp = ms.filter(m => m.status === 'ativo' || votos.some(v => v.ministro_id === m.id) || itens.some(i => i.relator_id === m.id)).map(m => ({ id: m.id, nome: m.nome, presidente: m.presidente ? 1 : 0 }));
+    ops.push(db.prepare("UPDATE sessoes SET status='encerrada', encerrada_em=?, composicao=? WHERE id=?").bind(agora(), JSON.stringify(comp), s.id));
     await db.batch(ops);
     await aud(c, 'sessão virtual encerrada', nomeSessao(s));
-    return volta(c, '/sessoes/' + s.id, 'Sessão encerrada. Resultados registrados nos processos.');
+    return volta(c, '/sessoes/' + s.id, 'Sessão encerrada. Resultados registrados nos processos; a ata da sessão já está disponível.');
   });
 
   // ----- painel de um item da pauta -----
@@ -508,6 +513,7 @@ export function registraSessoes(app, d) {
   });
   const nega = c => c.text('Acesso negado.', 403);
 
+  registraAta(app, { gere, ministrosTodos, verItem, nomeSessao, garanteSessoes, placarDe, ROT, STSESSAO, tag });
   registraVotos(app, { carregaItem, ministrosTodos, gere, aud, nomeSessao, garanteSessoes, volta, podeVer });
 
   agir('proposta', ({ u, s, it, mapa }) => {
