@@ -43,6 +43,18 @@ if (side) {
   ov.onclick = () => abre(false);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') abre(false); });
   side.addEventListener('click', e => { if (e.target.closest('a.ni')) abre(false); });
+
+  // Categorias recolhíveis: lembra as que ficaram fechadas; a categoria da página atual nunca começa fechada
+  let fechadas = [];
+  try { fechadas = JSON.parse(localStorage.getItem('menu-grupos') || '[]'); if (!Array.isArray(fechadas)) fechadas = []; } catch {}
+  const grupo = (g, fecha) => { g.classList.toggle('fechado', fecha); const b = $('.sg', g); if (b) b.setAttribute('aria-expanded', String(!fecha)); };
+  $$('.sgrp[data-g]', side).forEach(g => grupo(g, fechadas.includes(g.dataset.g) && !$('.ni.on', g)));
+  side.addEventListener('click', e => {
+    const b = e.target.closest('.sg'); if (!b) return;
+    const g = b.closest('.sgrp'), fecha = !g.classList.contains('fechado'); grupo(g, fecha);
+    const f = new Set(fechadas); fecha ? f.add(g.dataset.g) : f.delete(g.dataset.g); fechadas = [...f];
+    try { localStorage.setItem('menu-grupos', JSON.stringify(fechadas)); } catch {}
+  });
 }
 
 // Texto colado: mantém só negrito, itálico, sublinhado, listas, parágrafos e alinhamento
