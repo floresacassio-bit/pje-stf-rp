@@ -85,7 +85,7 @@ async function envia(db, env, item, site) {
   const cv = await canalDm(db, env, item.discord_id);
   let r = cv.r;
   if (cv.canal) {
-    r = await discord(env, 'POST', `/channels/${cv.canal}/messages`, mensagem(item, site));
+    r = await discord(env, 'POST', `/channels/${cv.canal}/messages`, item.corpo || mensagem(item, site));
     if (r.s === 200) return { ok: true };
     if (r.s === 404) await db.prepare('DELETE FROM dm_canais WHERE discord_id=?').bind(item.discord_id).run();
   }
@@ -160,8 +160,9 @@ export function registraBot(app, { volta, log }) {
     return volta(c, '/notificacoes', b.ativo === '1' ? 'Avisos no Discord ativados.' : 'Avisos no Discord desativados.');
   });
 
-  app.get('/admin/bot', async c => {
-    const db = c.env.DB, env = c.env;
+  // Tela da administração. extra.resultado = cartão com o resultado de um envio; extra.form = valores a manter no formulário
+  const telaBot = async (c, extra = {}) => {
+    const db = c.env.DB, env = c.env, f = extra.form || {};
     await garanteBot(db);
     let bot = null, erroBot = '';
     if (env.DISCORD_BOT_TOKEN) { try { const r = await discord(env, 'GET', '/users/@me'); if (r.s === 200) bot = r.j; else erroBot = r.s === 401 ? 'O Discord recusou o token (HTTP 401).' : 'Resposta inesperada do Discord (HTTP ' + r.s + ').'; } catch (e) { erroBot = 'Sem conexão com o Discord.'; } }
@@ -182,9 +183,15 @@ export function registraBot(app, { volta, log }) {
     const ult = (await db.prepare("SELECT f.*, p.classe, p.numero FROM fila_dm f JOIN processos p ON p.id=f.processo_id ORDER BY f.id DESC LIMIT 15").all()).results;
     const estado = !env.DISCORD_BOT_TOKEN ? html`<p class="nt"><b>Bot desligado.</b> Falta o segredo <code>DISCORD_BOT_TOKEN</code>. Veja o passo a passo abaixo.</p>` : bot ? html`<p><b>Bot conectado:</b> ${bot.username}${bot.discriminator && bot.discriminator !== '0' ? '#' + bot.discriminator : ''}.${env.SITE_URL ? '' : html` <b>Atenção:</b> falta a variável <code>SITE_URL</code> (o link do processo só vai nas mensagens enviadas logo após uma ação no site).`}</p>` : html`<p class="nt"><b>Problema com o bot.</b> ${erroBot}</p>`;
     const tipoTxt = { concluso: 'Concluso ao relator', despacho: 'Despacho/decisão' }, estTxt = { pend: 'Na fila', ok: 'Enviado', falhou: 'Falhou', ignorado: 'Desativado pela pessoa' };
-    return pagina(c, 'Bot do Discord', 'Bot do Discord', html`<div class="cd"><h2>Situação</h2>${estado}
+    return pagina(c, 'Bot do Discord', 'Bot do Discord', html`${extra.resultado || ''}<div class="cd"><h2>Situação</h2>${estado}
 <p>Fila: <b>${n.pend || 0}</b> aguardando · <b>${n.ok || 0}</b> enviadas · <b>${n.falhou || 0}</b> com falha · <b>${n.ign || 0}</b> ignoradas (pessoa desativou).</p>
 ${env.DISCORD_BOT_TOKEN ? html`<form class="il" method="post" action="/admin/bot/teste"><button class="bs">Enviar uma DM de teste para mim</button></form>` : ''}</div>
+${env.DISCORD_BOT_TOKEN ? html`<div class="cd"><h2>Enviar mensagem personalizada</h2>
+<p>Manda uma DM do bot para quem você quiser, pelo ID do Discord. Para achar o ID: no Discord, ligue o <i>Modo desenvolvedor</i> (Configurações › Avançado), clique com o botão direito na pessoa e escolha <i>Copiar ID do usuário</i>. A pessoa precisa estar no servidor e aceitar mensagens diretas. Vale o que você escrever; quem recebe não vê quem enviou.</p>
+<form method="post" action="/admin/bot/enviar"><div class="bx"><label>ID(s) do Discord (até 10, separados por espaço ou vírgula)<input name="ids" required maxlength="400" inputmode="numeric" autocomplete="off" value="${f.ids || ''}" placeholder="ex.: 123456789012345678"></label>
+<label>Título (opcional)<input name="titulo" maxlength="100" value="${f.titulo || ''}" placeholder="Mensagem da administração"></label>
+<label>Mensagem<textarea name="texto" required maxlength="1800" rows="6" placeholder="Escreva aqui…">${f.texto || ''}</textarea></label></div>
+<button class="btn">Enviar mensagem</button></form></div>` : ''}
 ${diag ? html`<div class="cd"><h2>Diagnóstico do servidor</h2>
 <p>${diag.noAlvo === true ? html`<b>✔ O bot está no servidor do site</b> (ID ${diag.alvo}).` : diag.noAlvo === false ? html`<b>✘ O bot NÃO está no servidor do site</b> (ID ${diag.alvo}). Adicione o bot a esse servidor com o link do passo 2 abaixo, usando o aplicativo <b>${bot.username}</b> (ID do aplicativo: <code>${diag.appId}</code>).` : html`Não foi possível ler os servidores do bot.`}</p>
 ${diag.membro === true ? html`<p><b>✔ Sua conta está nesse servidor.</b></p>` : diag.membro === false ? html`<p><b>✘ Sua conta não aparece como membro desse servidor.</b> A DM de teste só chega a quem está nele.</p>` : ''}
@@ -192,7 +199,8 @@ ${diag.membro === true ? html`<p><b>✔ Sua conta está nesse servidor.</b></p>`
 <div class="cd"><h2>Quem recebe</h2><p><b>Ministro(a) relator(a)</b> — uma mensagem direta quando o processo é <b>concluso</b> a ele(a) (só ministros jogadores, com o ID do Discord cadastrado). <b>Advogados</b> — uma mensagem direta quando sai <b>despacho ou decisão</b> (${TIT_DESPACHO.map(x => capital(x)).join(', ')}) em processo em que protocolaram ou foram habilitados (precisam ter Discord vinculado; logins institucionais sem Discord não recebem). A mensagem não traz o conteúdo do ato, só o aviso e o link do processo. Cada pessoa pode desativar em <a href="/notificacoes">Notificações</a>.</p></div>
 <div class="cd"><h2>Últimos avisos</h2>${ult.length ? html`<div class="sc"><table><tr><th>Quando</th><th>Processo</th><th>Tipo</th><th>Discord (ID)</th><th>Situação</th></tr>${ult.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.criado.slice(0, 16).replace('T', ' ')}</td><td>${x.classe} ${NUM(x.numero)}</td><td>${tipoTxt[x.tipo] || x.tipo}</td><td>${x.discord_id}</td><td>${estTxt[x.estado] || x.estado}${x.erro ? html`<br><small>${x.erro}</small>` : ''}</td></tr>`)}</table></div>` : html`<p class="vazio">Nenhum aviso ainda.</p>`}</div>
 <div class="cd"><h2>Como ligar o bot</h2><ol><li>Em <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a>, abra o aplicativo do site (ou crie um) e, em <b>Bot</b>, clique em <b>Reset Token</b> e copie o token.</li><li>Em <b>OAuth2 › URL Generator</b>, marque o escopo <code>bot</code> (sem nenhuma permissão) e abra o link gerado para <b>adicionar o bot ao servidor do ALRP</b>. É isso que permite ele mandar DM aos membros.</li><li>No computador, na pasta do projeto: <code>npx wrangler secret put DISCORD_BOT_TOKEN</code> e cole o token.</li><li>Rode <code>npm run deploy</code>. Volte aqui e use o botão de DM de teste.</li></ol></div>`, 200, { sub: 'Avisos por mensagem direta para ministros e advogados.' });
-  });
+  };
+  app.get('/admin/bot', c => telaBot(c));
 
   app.post('/admin/bot/teste', async c => {
     const u = c.get('u'), env = c.env;
@@ -202,5 +210,39 @@ ${diag.membro === true ? html`<p><b>✔ Sua conta está nesse servidor.</b></p>`
     const r = await envia(env.DB, env, { discord_id: u.id, tipo: 'concluso', classe: 'ADPF', numero: 0, assunto: 'Mensagem de teste do bot do PJe-STF RP' }, new URL(c.req.url).origin);
     if (r.ok) { await log(c, 'testou o bot do Discord', 'DM de teste enviada'); return volta(c, '/admin/bot', 'DM de teste enviada. Confira suas mensagens no Discord.'); }
     return volta(c, '/admin/bot', null, 'Não foi possível enviar: ' + (r.erro || 'erro desconhecido'));
+  });
+
+  // Mensagem personalizada da administração para um ou mais jogadores (pelo ID do Discord)
+  app.post('/admin/bot/enviar', async c => {
+    const env = c.env, db = env.DB;
+    if (!env.DISCORD_BOT_TOKEN) return volta(c, '/admin/bot', null, 'O segredo DISCORD_BOT_TOKEN ainda não foi configurado.');
+    await garanteBot(db);
+    const b = await c.req.parseBody();
+    const ids = [...new Set(String(b.ids || '').split(/[\s,;]+/).filter(Boolean))];
+    const titulo = String(b.titulo || '').replace(/\s+/g, ' ').trim().slice(0, 100) || '📢 Mensagem da administração';
+    const texto = String(b.texto || '').replace(/\r\n/g, '\n').trim().slice(0, 1800);
+    const form = { ids: String(b.ids || '').slice(0, 400), titulo: String(b.titulo || '').slice(0, 100), texto };
+    const erro = m => telaBot(c, { resultado: html`<div class="msg er" role="alert">${m}</div>`, form });
+    if (!ids.length) return erro('Informe o ID do Discord de quem vai receber.');
+    const ruins = ids.filter(x => !/^\d{15,25}$/.test(x));
+    if (ruins.length) return erro('ID inválido: ' + ruins.slice(0, 3).join(', ') + '. O ID do Discord só tem números (17 a 19 dígitos).');
+    if (ids.length > 10) return erro('Envie para no máximo 10 pessoas por vez.');
+    if (!texto) return erro('Escreva a mensagem.');
+    const corpo = { embeds: [{ title: titulo, description: texto, color: 0x1b5e20, footer: { text: 'PJe-STF RP · Mensagem da administração' } }], allowed_mentions: { parse: [] } };
+    const res = [];
+    let parou = false;
+    for (const id of ids) {
+      const nome = (await db.prepare('SELECT nome FROM perfis WHERE discord_id=? UNION ALL SELECT nome FROM ministros WHERE discord_id=? LIMIT 1').bind(id, id).first())?.nome || '';
+      if (parou) { res.push({ id, nome, erro: 'Não enviada: o Discord pediu para esperar. Tente de novo em instantes.' }); continue; }
+      let r; try { r = await envia(db, env, { discord_id: id, corpo }, ''); } catch (e) { r = { erro: 'Sem conexão com o Discord.' }; }
+      if (r.limite || r.parar) parou = true;
+      res.push({ id, nome, ok: !!r.ok, erro: r.erro });
+    }
+    const ok = res.filter(x => x.ok).length;
+    await log(c, 'enviou DM personalizada', `${ok}/${res.length} (${res.map(x => x.id).join(' ')}): ${titulo} – ${texto.slice(0, 120)}`);
+    const falhas = res.filter(x => !x.ok);
+    const resultado = html`<div class="cd"><h2>${ok === res.length ? '✔ Mensagem enviada' : ok ? 'Mensagem enviada em parte' : '✘ Mensagem não enviada'}</h2>
+<ul>${res.map(x => html`<li>${x.ok ? '✔' : '✘'} <b>${x.nome || 'Sem cadastro no site'}</b> (${x.id})${x.ok ? '' : html` — ${x.erro}`}</li>`)}</ul></div>`;
+    return telaBot(c, { resultado, form: falhas.length ? { ids: falhas.map(x => x.id).join(' '), titulo: form.titulo, texto } : {} });
   });
 }
