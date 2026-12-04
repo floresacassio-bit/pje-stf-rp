@@ -8,11 +8,11 @@
 export const TABELAS = [
   'perfis', 'ministros', 'processos', 'partes', 'andamentos', 'anexos', 'arquivos', 'arquivo_partes', 'notif',
   'ministro_fotos', 'sessoes', 'pauta', 'votos', 'voto_anexos', 'voto_docs', 'liberacoes', 'institucionais', 'habilitacoes',
-  'inst_tentativas', 'config', 'documentos', 'rascunhos', 'logs',
+  'inst_tentativas', 'config', 'documentos', 'rascunhos', 'logs', 'fila_dm', 'dm_canais', 'dm_pref',
 ];
 const NOMES = new Set(TABELAS);
 // O que não é copiado (o conteúdo): arquivos enviados são lidos da tabela real quando não houver cópia; fotos têm rota própria
-const SEM_DADOS = new Set(['logs', 'arquivo_partes', 'inst_tentativas']);
+const SEM_DADOS = new Set(['logs', 'arquivo_partes', 'inst_tentativas', 'fila_dm', 'dm_canais', 'dm_pref']);
 const COPIA = { ministro_fotos: "SELECT ministro_id, mime, '', atualizado FROM ministro_fotos" };
 const VALIDADE_MS = 3 * 864e5;
 

@@ -5,6 +5,7 @@ import { html, raw, fmt, fmtRp, fmtRpHora, fmtDiaReal, limpa, sorteia, sorteiaPe
 import { registraSessoes, garanteSessoes, fotosMap, fotoImg, votosPendentes, pautaDoProcesso, painelPauta, quantosAptos } from './sessoes.js';
 import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { registraComunicacoes } from './comunicacoes.js';
+import { botDepois, garanteBot, cardDm, registraBot, entregaFila } from './bot.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
 import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, ehPGR, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
 
@@ -141,10 +142,12 @@ const meusProcessos = async (db, u) => {
 };
 
 // ---------- Sessão, proteção e cabeçalhos ----------
+app.use('*', botDepois);
 app.use('*', async (c, next) => {
   const url = new URL(c.req.url);
   if (c.req.method === 'POST') { const o = c.req.header('origin'); if (!o || new URL(o).host !== url.host) return c.text('Requisição recusada.', 403); }
   await garanteInst(c.env.DB);
+  await garanteBot(c.env.DB);
   const tok = getCookie(c, 'sid'); let s = tok && c.env.SESSION_SECRET && !url.pathname.startsWith('/foto/') ? await confere(tok, c.env.SESSION_SECRET) : null;
   // Sessão de acesso institucional (login e senha): vale só enquanto o acesso estiver ativo, com a mesma versão (trocar a senha derruba as sessões)
   if (s && s.inst) { const ok = await c.env.DB.prepare('SELECT 1 FROM institucionais i JOIN perfis p ON p.id=i.perfil_id WHERE i.perfil_id=? AND i.ativo=1 AND i.ver=? AND p.discord_id=?').bind(s.inst, s.ver, s.id).first(); if (!ok) s = null; }
@@ -346,7 +349,8 @@ app.get('/notificacoes', async c => {
   const lim = await limiteLeitura(db, u), movs = await movimentos(db, u, 60);
   await db.prepare('INSERT INTO notif(discord_id,ate) VALUES(?,?) ON CONFLICT(discord_id) DO UPDATE SET ate=excluded.ate').bind(u.id, agora()).run();
   u.naoLidas = 0;
-  return pagina(c, 'Notificações', 'Notificações', html`<div class="cd">${movs.length ? movs.map(a => itemMov(a, a.quando > lim)) : html`<p class="vazio">Nenhuma movimentação nos últimos 30 dias nos seus processos.</p>`}</div>`, 200, { sub: 'Movimentações dos seus processos nos últimos 30 dias. As novas aparecem destacadas.' });
+  const cardBot = await cardDm(c);
+  return pagina(c, 'Notificações', 'Notificações', html`${cardBot}<div class="cd">${movs.length ? movs.map(a => itemMov(a, a.quando > lim)) : html`<p class="vazio">Nenhuma movimentação nos últimos 30 dias nos seus processos.</p>`}</div>`, 200, { sub: 'Movimentações dos seus processos nos últimos 30 dias. As novas aparecem destacadas.' });
 });
 
 // ---------- Processo ----------
@@ -870,5 +874,7 @@ app.post('/processo/:n/redistribuir', async c => {
 registraSessoes(app, { falha, volta, txt, mov, log, podeVer, agora });
 registraDespacho(app, { volta, mov, log, podeVer });
 registraComunicacoes(app, { volta, mov, log });
+registraBot(app, { volta, log });
 
-export default app;
+// fetch = o site; scheduled = rede de segurança do bot de DMs (cron de 1 em 1 minuto, ver wrangler.toml)
+export default { fetch: app.fetch, scheduled: (_ev, env, ctx) => ctx.waitUntil(entregaFila(env).catch(e => console.error('bot-dm', e && e.message))) };
