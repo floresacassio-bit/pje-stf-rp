@@ -140,14 +140,24 @@ export function registraAta(app, d) {
     // Íntegra dos votos: o que o ministro apresentou (documento formatado no editor ou texto digitado) vai na ata, como lido em sessão
     const chave = (pid, mid) => pid + ':' + mid;
     const docs = new Map((await db.prepare('SELECT d.* FROM voto_docs d JOIN pauta i ON i.id=d.pauta_id WHERE i.sessao_id=?').bind(s.id).all()).results.map(x => [chave(x.pauta_id, x.ministro_id), x]));
-    const anexos = new Map((await db.prepare('SELECT a.* FROM voto_anexos a JOIN pauta i ON i.id=a.pauta_id WHERE i.sessao_id=?').bind(s.id).all()).results.map(x => [chave(x.pauta_id, x.ministro_id), x]));
+    const anexos = new Map((await db.prepare('SELECT a.*, f.mime FROM voto_anexos a JOIN pauta i ON i.id=a.pauta_id LEFT JOIN arquivos f ON f.id=a.arquivo_id WHERE i.sessao_id=?').bind(s.id).all()).results.map(x => [chave(x.pauta_id, x.ministro_id), x]));
     const corpoDoc = j => { try { return limpaDoc(String(JSON.parse(j).corpo || '')).replace(/<p class="d-vt">[^]*?<\/p>/, ''); } catch { return ''; } };
     const TIPO_V = { acompanho: 'acompanha o Relator', ressalvas: 'acompanha o Relator com ressalvas', diverjo: 'divergência', acompanho_div: 'acompanha a divergência' };
+    // Voto em arquivo: entra na ata a íntegra (PDF em páginas, imagem aberta), não um link; o botão de baixar fica só na tela
+    let nPdf = 0;
+    const anexoAta = a => {
+      const url = '/arquivo/' + a.arquivo_id, pdf = a.mime === 'application/pdf', img = /^image\/(jpeg|png|gif|webp)$/.test(a.mime || '');
+      const baixar = `<p class="at-bx no-print"><a class="bs" href="${url}?baixar=1" download>Baixar o voto (${esc(a.titulo)})</a></p>`;
+      const corpo = pdf ? (nPdf++, `<div class="at-pdf" data-pdf="${url}" data-ax="a${a.id}"><p class="xs-a no-print">Carregando o voto em arquivo…</p></div><noscript><p class="xs-a">O voto em arquivo só abre aqui com o JavaScript ligado. <a href="${url}">Abrir o PDF</a></p></noscript>`)
+        : img ? `<img class="xp-img" src="${url}" alt="${esc(a.titulo)}">`
+        : `<p class="at-anx">Voto juntado em arquivo (${esc(a.titulo)}), em formato que não pode ser aberto aqui. <a href="${url}?baixar=1" download>Baixar o arquivo</a></p>`;
+      return `<div class="at-ax">${corpo}${baixar}</div>`;
+    };
     const integraDe = (it, vs, relM) => {
       const L = [], conteudo = (pid, mid, texto) => {
         const d = docs.get(chave(pid, mid)), a = anexos.get(chave(pid, mid));
         const h = d ? corpoDoc(d.estado) : texto ? limpa(texto) : '';
-        return (h || '') + (a ? `<p class="at-anx">Voto também juntado em arquivo: ${esc(a.titulo)}.</p>` : '');
+        return (h || '') + (a ? anexoAta(a) : '');
       };
       if (relM) {
         const rel = limpa(it.relatorio || ''), vt = conteudo(it.id, relM.id, it.voto);
@@ -187,7 +197,8 @@ ${integra(it, vs, relM)}</div>`);
     const cabHtml = html`<div class="at-cab"><p class="at-t1">Sessão virtual ${org.de} ${num}</p>${sx.inicio || sx.fim ? html`<p class="at-t2">Do período de ${dataBR(sx.inicio)}${sx.hIni ? ' ' + sx.hIni : ''}${sx.fim ? ' a ' + dataBR(sx.fim) + (sx.hFim ? ' ' + sx.hFim : '') : ''}</p>` : ''}<p class="at-t3">Ata de julgamento</p><p class="at-t4">${org.nome} · Sessão virtual</p>${enc ? '' : html`<p class="at-prov">Ata provisória: a sessão ainda não foi encerrada</p>`}</div>`;
     const abertura = `Ata da ${sx.numero}ª (${ordinalF(sx.numero)}) sessão virtual ${org.de} do Supremo Tribunal Federal${per ? ', realizada no período de ' + per : ''}.`;
     const corpo = html`<style>@page{size:A4;margin:3.9cm 2cm 2.5cm 4cm;@top-left{content:"SESSÃO VIRTUAL ${raw(org.nome === 'Plenário' ? 'DO PLENÁRIO' : 'DA ' + sigla(org.nome).toUpperCase())} ${raw(num)}";font:700 10.4pt 'PJe Pagella',serif;vertical-align:top;padding-top:2.2cm}@bottom-right{content:counter(page);font:10.4pt 'PJe Pagella',serif;vertical-align:top;padding-top:.5cm}}@page :first{margin-top:3.5cm;@top-left{content:none}@bottom-right{content:none}}</style>
-<div class="edr ata-pg"><div class="eb-acoes no-print">${voltar(`/sessoes/${s.id}`, 'Voltar à sessão', `${s.numero}-${s.ano}`)}<span class="sp"></span><span class="eb-st">${nomeSessao(s)} · ${s.orgao} · ${tag(...STSESSAO[s.status])}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div>
+<div class="edr ata-pg"><div class="eb-acoes no-print">${voltar(`/sessoes/${s.id}`, 'Voltar à sessão', `${s.numero}-${s.ano}`)}<span class="sp"></span><span class="eb-st">${nomeSessao(s)} · ${s.orgao} · ${tag(...STSESSAO[s.status])}</span><button type="button" class="btn" data-print ${nPdf ? raw('data-espera disabled') : ''}>Imprimir / salvar em PDF</button></div>
+${nPdf ? html`<p class="xp-st no-print" id="xp-st" role="status">Abrindo os votos em arquivo (${nPdf})… o botão de imprimir libera quando terminar.</p>` : ''}
 ${enc ? '' : html`<p class="nt no-print">A ata é montada com o que já foi votado e é atualizada até o encerramento. Depois que a presidência encerra a sessão, ela passa a ser definitiva.</p>`}
 <p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>
 <div class="folha-wrap"><div class="folha"><div class="doc ata">${cabHtml}
@@ -196,6 +207,6 @@ ${enc ? '' : html`<p class="nt no-print">A ata é montada com o que já foi vota
 <p class="at-jul">Julgamentos</p>
 ${blocos.length ? blocos : html`<p class="at-vazio">Nenhum processo foi incluído em pauta nesta sessão.</p>`}
 </div></div></div></div>`;
-    return pagina(c, `Ata – ${nomeSessao(s)}`, 'Ata da sessão', corpo, 200, { h1: '', crumb: html`<a href="/sessoes">Sessões virtuais</a> › <a href="/sessoes/${s.id}">${nomeSessao(s)}</a> › Ata`, css: ['/editor.css'], js: ['/editor.js'], wide: true });
+    return pagina(c, `Ata – ${nomeSessao(s)}`, 'Ata da sessão', corpo, 200, { h1: '', crumb: html`<a href="/sessoes">Sessões virtuais</a> › <a href="/sessoes/${s.id}">${nomeSessao(s)}</a> › Ata`, css: ['/editor.css'], js: nPdf ? ['/editor.js', '/leitor.js', '/exportar.js'] : ['/editor.js'], wide: true });
   });
 }
