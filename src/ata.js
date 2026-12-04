@@ -143,15 +143,14 @@ export function registraAta(app, d) {
     const anexos = new Map((await db.prepare('SELECT a.*, f.mime FROM voto_anexos a JOIN pauta i ON i.id=a.pauta_id LEFT JOIN arquivos f ON f.id=a.arquivo_id WHERE i.sessao_id=?').bind(s.id).all()).results.map(x => [chave(x.pauta_id, x.ministro_id), x]));
     const corpoDoc = j => { try { return limpaDoc(String(JSON.parse(j).corpo || '')).replace(/<p class="d-vt">[^]*?<\/p>/, ''); } catch { return ''; } };
     const TIPO_V = { acompanho: 'acompanha o Relator', ressalvas: 'acompanha o Relator com ressalvas', diverjo: 'divergência', acompanho_div: 'acompanha a divergência' };
-    // Voto em arquivo: entra na ata a íntegra (PDF em páginas, imagem aberta), não um link; o botão de baixar fica só na tela
+    // Voto em arquivo: entra na ata a íntegra (PDF em páginas, imagem aberta), não um link
     let nPdf = 0;
     const anexoAta = a => {
       const url = '/arquivo/' + a.arquivo_id, pdf = a.mime === 'application/pdf', img = /^image\/(jpeg|png|gif|webp)$/.test(a.mime || '');
-      const baixar = `<p class="at-bx no-print"><a class="bs" href="${url}?baixar=1" download>Baixar o voto (${esc(a.titulo)})</a></p>`;
       const corpo = pdf ? (nPdf++, `<div class="at-pdf" data-pdf="${url}" data-ax="a${a.id}"><p class="xs-a no-print">Carregando o voto em arquivo…</p></div><noscript><p class="xs-a">O voto em arquivo só abre aqui com o JavaScript ligado. <a href="${url}">Abrir o PDF</a></p></noscript>`)
         : img ? `<img class="xp-img" src="${url}" alt="${esc(a.titulo)}">`
-        : `<p class="at-anx">Voto juntado em arquivo (${esc(a.titulo)}), em formato que não pode ser aberto aqui. <a href="${url}?baixar=1" download>Baixar o arquivo</a></p>`;
-      return `<div class="at-ax">${corpo}${baixar}</div>`;
+        : `<p class="at-anx">Voto juntado em arquivo (${esc(a.titulo)}), em formato que não pode ser aberto aqui.</p>`;
+      return `<div class="at-ax">${corpo}</div>`;
     };
     const integraDe = (it, vs, relM) => {
       const L = [], conteudo = (pid, mid, texto) => {
