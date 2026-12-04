@@ -152,6 +152,14 @@ export function registraAta(app, d) {
         : `<p class="at-anx">Voto juntado em arquivo (${esc(a.titulo)}), em formato que não pode ser aberto aqui.</p>`;
       return `<div class="at-ax">${corpo}</div>`;
     };
+    const semTexto = (v, m, relId) => {
+      const rel = mapa.get(relId), oRel = rel && fem(rel) ? 'a Relatora' : 'o Relator', ele = titulo(m);
+      const f = v.tipo === 'acompanho' ? `acompanha ${oRel}`
+        : v.tipo === 'ressalvas' ? `acompanha ${oRel}, com ressalvas`
+        : v.tipo === 'diverjo' ? `diverge d${oRel}`
+        : (() => { const a = mapa.get(v.acompanha_id); return a ? `acompanha a divergência inaugurada ${fem(a) ? 'pela' : 'pelo'} ${titulo(a)}` : 'acompanha a divergência'; })();
+      return `<p>${esc(ele)} ${f}.</p>`;
+    };
     const integraDe = (it, vs, relM) => {
       const L = [], conteudo = (pid, mid, texto) => {
         const d = docs.get(chave(pid, mid)), a = anexos.get(chave(pid, mid));
@@ -160,11 +168,14 @@ export function registraAta(app, d) {
       };
       if (relM) {
         const rel = limpa(it.relatorio || ''), vt = conteudo(it.id, relM.id, it.voto);
+        if (!rel.trim() && !vt.trim() && it.proposta) L.push({ tit: `Voto ${doRel(relM)}, ${titulo(relM)}`, h: `<p>${esc(titulo(relM))} propõe: “${esc(frase(it.proposta))}”</p>` });
         if (rel.trim() || vt.trim()) L.push({ tit: `${rel.trim() ? 'Relatório e voto' : 'Voto'} ${doRel(relM)}, ${titulo(relM)}`, h: (rel.trim() ? '<p class="at-sub">Relatório</p>' + rel : '') + (vt.trim() ? (rel.trim() ? '<p class="at-sub">Voto</p>' : '') + vt : '') });
       }
       for (const v of vs.slice().sort((x, y) => x.id - y.id)) {
         const m = mapa.get(v.ministro_id); if (!m || m.id === it.relator_id) continue;
-        const h = conteudo(it.id, m.id, v.texto); if (!h.trim()) continue;
+        if (!TIPO_V[v.tipo]) continue;   // impedido/suspeito não votam: já constam na decisão
+        // Voto só no botão (sem texto) também vai para a ata, com a frase padrão do que foi votado: é voto igual aos demais
+        const h = conteudo(it.id, m.id, v.texto) || semTexto(v, m, it.relator_id);
         L.push({ tit: `Voto d${fem(m) ? 'a' : 'o'} ${titulo(m)} (${TIPO_V[v.tipo] || v.tipo})`, h });
       }
       return L;
