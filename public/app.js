@@ -306,4 +306,10 @@ $$('select[data-autosel]').forEach(sel => {
     if (!a.value || a.value === auto) { a.value = v; auto = v; }
   });
 });
+// Exportar processo: o menu fecha ao clicar fora, ao escolher uma opção ou com Esc; "Marcar todas / Limpar" na seleção
+$$('details.xp').forEach(d => {
+  document.addEventListener('click', e => { if (d.open && !d.contains(e.target)) d.open = false; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && d.open) { d.open = false; $('summary', d).focus(); } });
+});
+$$('[data-marca]').forEach(b => { b.onclick = () => $$('input[name=seq]', b.closest('form')).forEach(i => { i.checked = b.dataset.marca === '1'; }); });
 })();
