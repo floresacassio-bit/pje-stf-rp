@@ -3,6 +3,28 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const MAX_ARQ = 10 * 1024 * 1024;
 
+// Tema claro/escuro (botão sol/lua no cabeçalho). A escolha fica salva neste navegador; sem escolha vale o tema do sistema.
+{
+  const raiz = document.documentElement, sis = window.matchMedia('(prefers-color-scheme: dark)');
+  const atual = () => raiz.getAttribute('data-tema') === 'escuro' ? 'escuro' : 'claro';
+  const aplica = t => {
+    raiz.setAttribute('data-tema', t);
+    const bt = $('[data-tema-alt]'), esc = t === 'escuro';
+    if (bt) { const r = esc ? 'Mudar para o tema claro' : 'Mudar para o tema escuro'; bt.setAttribute('aria-label', r); bt.title = r; }
+    const m = $('meta[name=theme-color]'); if (m) m.setAttribute('content', esc ? '#161d17' : '#ffffff');
+  };
+  const guarda = t => { try { localStorage.setItem('pje-tema', t); } catch (e) { /* sem armazenamento: vale só nesta página */ } };
+  aplica(atual());
+  const bt = $('[data-tema-alt]');
+  if (bt) bt.addEventListener('click', () => {
+    const t = atual() === 'escuro' ? 'claro' : 'escuro';
+    raiz.classList.add('tm-troca'); aplica(t); guarda(t); setTimeout(() => raiz.classList.remove('tm-troca'), 450);
+  });
+  // Sem escolha salva, acompanha o sistema em tempo real; com escolha, a mudança em outra aba também vale aqui
+  sis.addEventListener && sis.addEventListener('change', e => { let sv = null; try { sv = localStorage.getItem('pje-tema'); } catch (x) { /* ignora */ } if (sv !== 'claro' && sv !== 'escuro') aplica(e.matches ? 'escuro' : 'claro'); });
+  window.addEventListener('storage', e => { if (e.key === 'pje-tema' && (e.newValue === 'claro' || e.newValue === 'escuro')) aplica(e.newValue); });
+}
+
 // Painel lateral: o botão do topo abre o menu por cima no celular e recolhe (só ícones) no computador
 const side = $('#side');
 if (side) {
