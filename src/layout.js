@@ -156,11 +156,13 @@ const ICONES_TODOS = { ...ICONES, ...ICONES_TIPO };
 const iconeTipo = (t, padrao = '') => { const txt = String(t).replace(/<[^>]+>/g, '').replace(/&[#\w]+;/g, ' ').trim(); const m = TIPO_ICONE.find(([re]) => re.test(txt)); const k = m ? m[1] : padrao; return k && ICONES_TODOS[k] ? html`<svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES_TODOS[k])}</svg>` : ''; };
 // Etapa do meio (link): ícone da página antes do texto, com iniciais maiúsculas
 const iniciaisComIcone = e => { const m = /^(<a\b[^>]*>)([\s\S]*)(<\/a>)$/.exec(e); const ic = iconeTipo(e).s; return m ? m[1] + ic + iniciais(m[2]) + m[3] : ic + iniciais(e); };
-const trilha = (sub, crumb, u, iconePadrao = '') => {
-  const casa = html`<a class="hm" href="/"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES.inicio)}</svg>${u ? 'Início' : 'PJe'}</a>`;
+const trilha = (sub, crumb, u, iconePadrao = '', secao = '') => {
   if (sub === 'Início') return html`<nav class="cr" aria-label="Você está em"><ol><li aria-current="page"><span class="hm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES.inicio)}</svg>Início</span></li></ol></nav>`;
   const etapas = (crumb ? String(esc(crumb)) : String(esc(sub))).split(' › ');
-  return html`<nav class="cr" aria-label="Você está em"><ol><li>${casa}</li>${etapas.map((e, i) => i === etapas.length - 1 ? html`<li aria-current="page"><span>${iconeTipo(e, iconePadrao)}${raw(iniciais(e))}</span></li>` : html`<li>${raw(iniciaisComIcone(e))}</li>`)}</ol></nav>`;
+  // Início não é "pai" das outras páginas: a trilha começa pela categoria do painel lateral (só rótulo, sem link), se houver
+  const plano = t => String(t).replace(/<[^>]+>/g, '').replace(/&[#\w]+;/g, ' ').trim().toLowerCase();
+  const sec = secao && plano(secao) !== plano(etapas[0]) ? html`<li><span class="sec">${secao}</span></li>` : '';
+  return html`<nav class="cr" aria-label="Você está em"><ol>${sec}${etapas.map((e, i) => i === etapas.length - 1 ? html`<li aria-current="page"><span>${iconeTipo(e, iconePadrao)}${raw(iniciais(e))}</span></li>` : html`<li>${raw(iniciaisComIcone(e))}</li>`)}</ol></nav>`;
 };
 
 // Botão "Voltar" (pílula: círculo com seta + texto + referência): usado nos editores, na ata e na leitura de votos
@@ -192,7 +194,18 @@ export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
   const u = c.get('u'), caminho = new URL(c.req.url).pathname, f = c.req.query('f') || '';
   const on = h => { const [pt, qs] = h.split('?'); return (pt === caminho || (pt === '/sessoes' && caminho.startsWith('/sessoes')) || (!u && caminho === '/' && pt === '/pesquisa')) && (qs ? qs === 'f=' + f : !f); };
   const itens = itensMenu(u);
-  const nav = itens.map(x => x.g ? html`<div class="sg">${x.g}</div>` : html`<a class="ni ${on(x.h) ? 'on' : ''}" href="${x.h}" title="${x.t}" ${on(x.h) ? raw('aria-current="page"') : ''}>${ico(x.i)}<span class="lb">${x.t}</span>${x.n ? html`<span class="nb" aria-label="${x.n} não lidas">${x.n > 99 ? '99+' : x.n}</span>` : ''}</a>`);
+  const item = x => html`<a class="ni ${on(x.h) ? 'on' : ''}" href="${x.h}" title="${x.t}" ${on(x.h) ? raw('aria-current="page"') : ''}>${ico(x.i)}<span class="lb">${x.t}</span>${x.n ? html`<span class="nb" aria-label="${x.n} não lidas">${x.n > 99 ? '99+' : x.n}</span>` : ''}</a>`;
+  // Itens agrupados por categoria (cada categoria é recolhível; o app.js guarda quais ficaram fechadas)
+  const grupos = [];
+  for (const x of itens) { if (x.g || !grupos.length) grupos.push({ g: x.g || '', l: [] }); if (!x.g) grupos[grupos.length - 1].l.push(x); }
+  const chevron = raw('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
+  const nav = grupos.map((gr, k) => gr.g
+    ? html`<div class="sgrp" data-g="${gr.g}"><button type="button" class="sg" aria-expanded="true" aria-controls="gi${k}"><span>${gr.g}</span>${chevron}</button><div class="gi" id="gi${k}">${gr.l.map(item)}</div></div>`
+    : html`<div class="sgrp"><div class="gi">${gr.l.map(item)}</div></div>`);
+  // Categoria da página atual (rótulo da trilha): a do item do menu que está ativo; páginas de processo ficam em "Processos"
+  const iat = itens.findIndex(x => x.h && on(x.h));
+  let secao = iat >= 0 ? (itens.slice(0, iat).reverse().find(x => x.g) || {}).g || '' : '';
+  if (!secao && u && !u.admin && !u.pendente && caminho.startsWith('/processo/')) secao = 'Processos';
   const rodape = !u
     ? html`<a class="ni" href="/login" title="Entrar">${DISCORD}<span class="lb">Entrar</span></a><a class="ni" href="/acesso" title="Acesso institucional (login e senha)">${ico('escudo')}<span class="lb">Acesso institucional</span></a>`
     : html`${u.teste ? html`<form method="post" action="/modo-teste/sair"><button class="ni" title="Sair do modo de teste">${ico('volta')}<span class="lb">Sair do modo de teste</span></button></form>` : ''}${u.ehAdmin && !u.admin && !u.teste ? html`<form method="post" action="/modo-admin/entrar"><button class="ni" title="Acesso administrativo">${ico('escudo')}<span class="lb">Acesso administrativo</span></button></form>` : ''}${u.admin ? html`<form method="post" action="/modo-admin/sair"><button class="ni" title="Voltar ao acesso comum">${ico('volta')}<span class="lb">Voltar ao acesso comum</span></button></form>` : ''}<a class="ni" href="/sair" title="Sair">${ico('sair')}<span class="lb">Sair</span></a>`;
@@ -201,7 +214,7 @@ export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
   const ok = c.req.query('ok'), er = c.req.query('erro');
   const flash = ok ? html`<div class="msg" role="status">${ok.slice(0, 200)}</div>` : er ? html`<div class="msg er" role="alert">${er.slice(0, 200)}</div>` : '';
   const h1 = opc.h1 === undefined ? sub : opc.h1;
-  const cab = html`<div class="ph0">${trilha(sub, opc.crumb, u, opc.icone)}${h1 ? html`<h1>${h1}</h1>` : ''}${opc.sub ? html`<p class="sb">${opc.sub}</p>` : ''}</div>`;
+  const cab = html`<div class="ph0">${trilha(sub, opc.crumb, u, opc.icone, secao)}${h1 ? html`<h1>${h1}</h1>` : ''}${opc.sub ? html`<p class="sb">${opc.sub}</p>` : ''}</div>`;
   const pg = html`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PJe – ${titulo}</title><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#ffffff"><script src="/tema.js"></script><link rel="icon" type="image/png" href="/favicon.png"><link rel="stylesheet" href="/style.css">${(opc.css || []).map(h => html`<link rel="stylesheet" href="${h}">`)}</head><body><a class="skip" href="#cj">Ir para o conteúdo</a><header class="top"><button type="button" class="mb" data-menu aria-label="Menu" aria-expanded="true" aria-controls="side" title="Menu">${ico('lado')}</button><a class="brand" href="/" aria-label="Início">${LOGO}<span><b>PJe – Processo Judicial Eletrônico</b><small>Supremo Tribunal Federal</small></span></a><span class="sp"></span>${relogioRP()}${BOTAO_TEMA}${chip}</header><div class="shell"><div class="ov" data-ov hidden></div><nav class="side" id="side" aria-label="Menu principal">${u && u.admin ? html`<div class="modo">MODO ADMINISTRATIVO</div>` : u && u.teste ? html`<div class="modo">MODO DE TESTE</div>` : ''}<div class="itens">${nav}</div><div class="rod">${rodape}</div></nav><main class="main" id="cj">${cab}<div class="pg${opc.wide ? ' wide' : ''}">${u && u.teste ? html`<div class="tst" role="status"><span>Modo de teste: você está vendo o site como <b>${u.teste.nome}</b> (${u.teste.tipo === 'min' ? 'ministro' : 'advogado'}). Nada do que fizer aqui é real: tudo é apagado quando você sair.</span><form method="post" action="/modo-teste/sair"><button class="bs">Sair e apagar tudo</button></form></div>` : ''}${avisoRec()}${flash}${corpo}</div></main></div><script src="/app.js" defer></script><script type="module" src="/relogio.js"></script>${(opc.js || []).map(h => html`<script src="${h}" defer></script>`)}</body></html>`;
   return c.html(pg.s, status);
 }
