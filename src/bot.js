@@ -165,6 +165,19 @@ export function registraBot(app, { volta, log }) {
     await garanteBot(db);
     let bot = null, erroBot = '';
     if (env.DISCORD_BOT_TOKEN) { try { const r = await discord(env, 'GET', '/users/@me'); if (r.s === 200) bot = r.j; else erroBot = r.s === 401 ? 'O Discord recusou o token (HTTP 401).' : 'Resposta inesperada do Discord (HTTP ' + r.s + ').'; } catch (e) { erroBot = 'Sem conexão com o Discord.'; } }
+    // Diagnóstico: em quais servidores o bot está e se quem está vendo a página é membro do servidor do site
+    let diag = null;
+    if (bot) {
+      try {
+        const g = await discord(env, 'GET', '/users/@me/guilds');
+        const lista = g.s === 200 && Array.isArray(g.j) ? g.j : null;
+        const alvo = String(env.DISCORD_GUILD_ID || '');
+        const noAlvo = lista ? lista.some(x => String(x.id) === alvo) : null;
+        let membro = null;
+        if (noAlvo && temDiscord(c.get('u').id)) { const m = await discord(env, 'GET', `/guilds/${alvo}/members/${c.get('u').id}`); membro = m.s === 200 ? true : m.s === 404 ? false : null; }
+        diag = { lista, alvo, noAlvo, membro, appId: bot.id };
+      } catch (e) { diag = null; }
+    }
     const n = await db.prepare("SELECT SUM(estado='pend') AS pend, SUM(estado='ok') AS ok, SUM(estado='falhou') AS falhou, SUM(estado='ignorado') AS ign FROM fila_dm").first();
     const ult = (await db.prepare("SELECT f.*, p.classe, p.numero FROM fila_dm f JOIN processos p ON p.id=f.processo_id ORDER BY f.id DESC LIMIT 15").all()).results;
     const estado = !env.DISCORD_BOT_TOKEN ? html`<p class="nt"><b>Bot desligado.</b> Falta o segredo <code>DISCORD_BOT_TOKEN</code>. Veja o passo a passo abaixo.</p>` : bot ? html`<p><b>Bot conectado:</b> ${bot.username}${bot.discriminator && bot.discriminator !== '0' ? '#' + bot.discriminator : ''}.${env.SITE_URL ? '' : html` <b>Atenção:</b> falta a variável <code>SITE_URL</code> (o link do processo só vai nas mensagens enviadas logo após uma ação no site).`}</p>` : html`<p class="nt"><b>Problema com o bot.</b> ${erroBot}</p>`;
@@ -172,6 +185,10 @@ export function registraBot(app, { volta, log }) {
     return pagina(c, 'Bot do Discord', 'Bot do Discord', html`<div class="cd"><h2>Situação</h2>${estado}
 <p>Fila: <b>${n.pend || 0}</b> aguardando · <b>${n.ok || 0}</b> enviadas · <b>${n.falhou || 0}</b> com falha · <b>${n.ign || 0}</b> ignoradas (pessoa desativou).</p>
 ${env.DISCORD_BOT_TOKEN ? html`<form class="il" method="post" action="/admin/bot/teste"><button class="bs">Enviar uma DM de teste para mim</button></form>` : ''}</div>
+${diag ? html`<div class="cd"><h2>Diagnóstico do servidor</h2>
+<p>${diag.noAlvo === true ? html`<b>✔ O bot está no servidor do site</b> (ID ${diag.alvo}).` : diag.noAlvo === false ? html`<b>✘ O bot NÃO está no servidor do site</b> (ID ${diag.alvo}). Adicione o bot a esse servidor com o link do passo 2 abaixo, usando o aplicativo <b>${bot.username}</b> (ID do aplicativo: <code>${diag.appId}</code>).` : html`Não foi possível ler os servidores do bot.`}</p>
+${diag.membro === true ? html`<p><b>✔ Sua conta está nesse servidor.</b></p>` : diag.membro === false ? html`<p><b>✘ Sua conta não aparece como membro desse servidor.</b> A DM de teste só chega a quem está nele.</p>` : ''}
+<p>Servidores onde o bot está: ${diag.lista ? (diag.lista.length ? diag.lista.map(x => html`<b>${x.name}</b> (${x.id})`).reduce((r, x, i) => i ? html`${r}; ${x}` : x, '') : html`<b>nenhum</b>`) : 'desconhecido'}.</p></div>` : ''}
 <div class="cd"><h2>Quem recebe</h2><p><b>Ministro(a) relator(a)</b> — uma mensagem direta quando o processo é <b>concluso</b> a ele(a) (só ministros jogadores, com o ID do Discord cadastrado). <b>Advogados</b> — uma mensagem direta quando sai <b>despacho ou decisão</b> (${TIT_DESPACHO.map(x => capital(x)).join(', ')}) em processo em que protocolaram ou foram habilitados (precisam ter Discord vinculado; logins institucionais sem Discord não recebem). A mensagem não traz o conteúdo do ato, só o aviso e o link do processo. Cada pessoa pode desativar em <a href="/notificacoes">Notificações</a>.</p></div>
 <div class="cd"><h2>Últimos avisos</h2>${ult.length ? html`<div class="sc"><table><tr><th>Quando</th><th>Processo</th><th>Tipo</th><th>Discord (ID)</th><th>Situação</th></tr>${ult.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.criado.slice(0, 16).replace('T', ' ')}</td><td>${x.classe} ${NUM(x.numero)}</td><td>${tipoTxt[x.tipo] || x.tipo}</td><td>${x.discord_id}</td><td>${estTxt[x.estado] || x.estado}${x.erro ? html`<br><small>${x.erro}</small>` : ''}</td></tr>`)}</table></div>` : html`<p class="vazio">Nenhum aviso ainda.</p>`}</div>
 <div class="cd"><h2>Como ligar o bot</h2><ol><li>Em <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a>, abra o aplicativo do site (ou crie um) e, em <b>Bot</b>, clique em <b>Reset Token</b> e copie o token.</li><li>Em <b>OAuth2 › URL Generator</b>, marque o escopo <code>bot</code> (sem nenhuma permissão) e abra o link gerado para <b>adicionar o bot ao servidor do ALRP</b>. É isso que permite ele mandar DM aos membros.</li><li>No computador, na pasta do projeto: <code>npx wrangler secret put DISCORD_BOT_TOKEN</code> e cole o token.</li><li>Rode <code>npm run deploy</code>. Volte aqui e use o botão de DM de teste.</li></ol></div>`, 200, { sub: 'Avisos por mensagem direta para ministros e advogados.' });
