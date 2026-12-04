@@ -428,3 +428,9 @@ table.tp{min-width:520px}
 .anx-ab .anx a{margin-left:6px;font-weight:600}
 .vx-leitor{max-width:900px;margin:10px auto 0}
 .vx-leitor .xp-pg,.anx-ab .xp-img{box-shadow:0 1px 4px var(--sombra)}
+
+/* Ata: voto em arquivo entra aberto; botão de baixar fica só na tela */
+.at-ax{margin:10px 0 0}.at-ax .at-bx{margin:10px 0 0;text-indent:0;text-align:left}
+.xp-bx{display:inline-flex;align-items:center;gap:6px;margin:0 6px}
+.xp-bx .ic{width:16px;height:16px}
+@media print{.at-ax{break-before:page}.at-ax .xp-pg,.at-ax .xp-img{max-height:22.5cm}}

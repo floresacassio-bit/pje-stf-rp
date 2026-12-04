@@ -500,7 +500,7 @@ app.get('/arquivo/:id', async c => {
   if (!(podeVer(u, r) || (r.de_voto && u && (u.ministro || u.admin)))) return pagina(c, 'Acesso restrito', 'Arquivo', html`<div class="cd"><h2>Acesso restrito</h2><p>O conteúdo deste processo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a></div>`, 403);
   const m = r.mime, pdf = m === 'application/pdf', n = nPartes(r.tamanho), db = c.env.DB;
   // O que o navegador sabe mostrar abre na hora; o resto é baixado.
-  const inline = pdf || /^(image\/(jpeg|png|gif|webp)|text\/plain|audio\/|video\/)/.test(m);
+  const inline = !c.req.query('baixar') && (pdf || /^(image\/(jpeg|png|gif|webp)|text\/plain|audio\/|video\/)/.test(m));
   const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(r.arq_nome) || [''])[0];
   const nomeBase = String(r.anexo_titulo || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || r.arq_nome.replace(/\.[^.]+$/, '');
   const nomeArq = ext && nomeBase.toLowerCase().endsWith(ext.toLowerCase()) ? nomeBase : nomeBase + ext;

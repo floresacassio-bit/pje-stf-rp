@@ -78,7 +78,7 @@ const anexoAberto = (x, arq) => {
   const corpo = t === 'pdf' ? html`<div class="vx-leitor" data-leitor="${url}"><p class="xs-a">Carregando o voto…</p></div><noscript><p class="xs-a">Este arquivo só abre aqui com o JavaScript ligado. <a href="${url}">Abrir o PDF</a></p></noscript>`
     : t === 'img' ? html`<img class="xp-img" src="${url}" alt="${x.titulo}">`
     : t === 'outro' ? html`<p class="xs-a">Este arquivo está em um formato que não abre na página. <a href="${url}">Baixar o arquivo</a></p>` : html`<p class="xs-a">Arquivo indisponível.</p>`;
-  return { pdf: t === 'pdf', bloco: html`<section class="anx-ab" aria-label="Voto anexado"><p class="anx">${CLIPE}<span>Anexo:</span><b>${x.titulo}</b>${t !== 'ausente' ? html` <a href="${url}" target="_blank" rel="noopener" data-arq>Abrir em outra guia</a>` : ''}</p>${corpo}</section>` };
+  return { pdf: t === 'pdf', bloco: html`<section class="anx-ab" aria-label="Voto anexado"><p class="anx">${CLIPE}<span>Anexo:</span><b>${x.titulo}</b>${t !== 'ausente' ? html` <a class="bs xp-bx" href="${url}?baixar=1" download>${ico('baixar')}Baixar o voto</a> <a href="${url}" target="_blank" rel="noopener" data-arq>Abrir em outra guia</a>` : ''}</p>${corpo}</section>` };
 };
 // Selo pequeno com o clipe, para ver de relance que o voto tem arquivo anexado
 const seloAnexo = x => html`<a class="chip" href="${hrefAnexo(x)}" target="_blank" rel="noopener" data-arq title="Voto anexado: ${x.titulo}">${CLIPE}Anexo</a>`;
