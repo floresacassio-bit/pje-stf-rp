@@ -16,3 +16,23 @@ DISCORD_CLIENT_ID = "1572248717396807864"
 DISCORD_GUILD_ID = "1357867219798724688"
 DISCORD_OAB_ROLE_ID = "1525639981777944697"
 ADMIN_IDS = "1482302222837743729"
+SITE_URL = "https://pje-stf-rp.alrpdiscord-73b.workers.dev"
+
+# Rede de segurança do bot de DMs: esvazia a fila de avisos a cada minuto
+[triggers]
+crons = ["* * * * *"]
+
+# Prévias (Workers Builds): o build das branches de teste (PRs) exige este bloco, senão o Wrangler recusa o deploy.
+# As prévias usam as mesmas variáveis e o mesmo banco do site. Sem os segredos (SESSION_SECRET, DISCORD_BOT_TOKEN…)
+# ninguém consegue entrar nem mandar DM por uma prévia: ela só mostra a consulta pública. Para isolar de vez,
+# crie um banco só de prévias (npx wrangler d1 create pje-stf-rp-previa) e troque o database_id abaixo.
+[previews.vars]
+DISCORD_CLIENT_ID = "1572248717396807864"
+DISCORD_GUILD_ID = "1357867219798724688"
+DISCORD_OAB_ROLE_ID = "1525639981777944697"
+ADMIN_IDS = "1482302222837743729"
+SITE_URL = "https://pje-stf-rp.alrpdiscord-73b.workers.dev"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_id = "a68ddb4a-d1ad-433a-a048-7ae8df07cd71"

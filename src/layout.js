@@ -174,7 +174,7 @@ export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministr
 function itensMenu(u) {
   if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (u.admin) return [
-    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
+    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
     { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' },
     { g: 'Sistema' }, { t: 'Log de auditoria', i: 'lista', h: '/admin/log' }, { t: 'Exportar backup', i: 'baixar', h: '/admin/backup' },
   ];
