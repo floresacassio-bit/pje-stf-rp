@@ -12,7 +12,8 @@
   --verm:#a12622;--er-bg:#f8e5e4;--ok:#1a7a1a;               /* erro/divergência, fundo de erro, sucesso */
   --aviso-bg:#fff4d6;--aviso-bd:#c79a1b;--aviso-tx:#6a5b1a;  /* aviso amarelo (modo de teste, "protocolado no recesso") */
   --info-bg:#eef2f9;--info-bd:#9fb2d4;--info-bar:#1f4e9c;--info-tx:#16315f;  /* aviso azul (recesso) */
-  --av1:#e4ebdb;--av2:#9fb18f;                               /* avatar padrão */
+  --av1:#e4ebdb;--av2:#9fb18f;
+  --tg-g:#2c5a1a;--tg-r:#a12622;--tg-o:#8a4a0e;--tg-b:#285070;--tg-k:#555;   /* texto das etiquetas leves das listas */                               /* avatar padrão */
   --sombra:rgba(0,0,0,.18);--sombra2:rgba(0,0,0,.07);
   --h:60px;color-scheme:light}
 /* Tema escuro: só na tela (a impressão e os documentos continuam claros, como papel) */
@@ -28,6 +29,7 @@
   --aviso-bg:#2e2710;--aviso-bd:#8a6d12;--aviso-tx:#e9d58c;
   --info-bg:#15213a;--info-bd:#3f5f9e;--info-bar:#6f95e0;--info-tx:#c3d4f7;
   --av1:#2a3a2b;--av2:#6f8a68;
+  --tg-g:#a9d68f;--tg-r:#ff958d;--tg-o:#f0b36b;--tg-b:#8fbbe6;--tg-k:#b5bdb0;
   --sombra:rgba(0,0,0,.5);--sombra2:rgba(0,0,0,.35);
   color-scheme:dark}}
 body{margin:0;font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:var(--tx);background:var(--fundo)}
@@ -331,4 +333,32 @@ html.tm-troca,html.tm-troca *,html.tm-troca *::before,html.tm-troca *::after{tra
   :root[data-tema=escuro] .ent,:root[data-tema=escuro] .btn{box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
   :root[data-tema=escuro] .tg{color:#fff}
   :root[data-tema=escuro] .side{border-right:1px solid rgba(255,255,255,.05)}
+}
+
+/* ===== Lista de processos (início, consulta, meus processos) — leve, como a consulta do STF ===== */
+table.tp{min-width:520px}
+.tp th{background:none;padding:10px;font-size:13px;font-weight:500;color:var(--mudo);border-bottom:1px solid var(--linha)}
+.tp td{padding:14px 10px;border-top:0;border-bottom:1px solid var(--linha);font-size:14px;line-height:1.45;color:var(--tx);vertical-align:middle}
+.tp tbody tr:last-child td{border-bottom:0}
+.tp tbody tr:hover td{background:var(--sup2)}
+.tp td a{font-weight:500;color:var(--v);text-decoration:none}
+.tp td a:hover,.tp td a:focus-visible{text-decoration:underline;text-underline-offset:3px}
+.tp .tp-n{white-space:nowrap}
+.tp .tp-a{min-width:150px}
+.tp small{color:var(--mudo)}
+/* etiquetas: mesmas categorias e cores, só que em tom suave */
+.tp .tg{white-space:nowrap;font-weight:600;color:var(--tg-b);background:var(--claro);background:color-mix(in srgb,currentColor 13%,transparent);margin:2px 6px 2px 0}
+.tp .tg.g{color:var(--tg-g)}.tp .tg.r{color:var(--tg-r)}.tp .tg.o{color:var(--tg-o)}.tp .tg.b{color:var(--tg-b)}.tp .tg.k{color:var(--tg-k)}
+@media(max-width:700px){
+  table.tp{min-width:0}
+  .tp thead{display:none}
+  .tp,.tp tbody{display:block}
+  .tp tr{display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;padding:14px 2px;border-bottom:1px solid var(--linha)}
+  .tp tbody tr:last-child{border-bottom:0}
+  .tp td,.tp tbody tr:hover td{display:block;padding:0;border:0;background:none}
+  .tp .tp-n,.tp .tp-a,.tp .tp-s{grid-column:1/-1}
+  .tp .tp-n{font-size:16px}
+  .tp .tp-s{margin-top:6px;white-space:normal}
+  .tp td[data-l]{font-size:13px;color:var(--tx2)}
+  .tp td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--mudo);letter-spacing:.02em}
 }

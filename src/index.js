@@ -304,7 +304,10 @@ app.post('/cadastro', async c => {
 });
 
 // ---------- Pesquisa, início e notificações ----------
-const tabelaProc = rows => html`<div class="sc"><table><tr><th>Processo</th><th>Assunto</th><th>Relator(a)</th><th>Autuação</th><th>Situação</th></tr>${rows.map((p, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td><a href="/processo/${p.numero}"><b>${p.classe} ${NUM(p.numero)}</b></a></td><td>${p.sigilo === 'publico' ? p.assunto : 'Conteúdo restrito'}</td><td>${MIN(p.relator)}</td><td>${quandoRp(p.autuado_em)}</td><td>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}</td></tr>`)}</table></div>`;
+// Nomes em letras simples (Min. Sabrina Odebrecht), com de/da/do/e em minúsculas
+const nomeSimples = t => String(t || '').toLowerCase().replace(/(^|[\s.(\-/])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Da|Do|Das|Dos|E)(?= )/g, x => x.toLowerCase());
+// Lista de processos no estilo do STF: cabeçalho e linhas só com fios finos, texto simples, link só em verde, sem sublinhado
+const tabelaProc = rows => html`<div class="sc"><table class="tp"><thead><tr><th>Processo</th><th>Assunto</th><th>Relator(a)</th><th>Autuação</th><th>Situação</th></tr></thead><tbody>${rows.map(p => html`<tr><td class="tp-n"><a href="/processo/${p.numero}">${p.classe} ${NUM(p.numero)}</a></td><td class="tp-a">${p.sigilo === 'publico' ? p.assunto : 'Conteúdo restrito'}</td><td data-l="Relator(a)">${nomeSimples(MIN(p.relator))}</td><td data-l="Autuação">${quandoRp(p.autuado_em)}</td><td class="tp-s">${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}</td></tr>`)}</tbody></table></div>`;
 async function pesquisa(c) {
   const tipo = c.req.query('tipo') || 'classe_numero', classe = c.req.query('classe') || '', q = txt(c.req.query('q'), 100);
   const w = [], b = [];
