@@ -5,6 +5,7 @@ import { html, raw, fmt, fmtRp, fmtRpHora, fmtDiaReal, limpa, sorteia, sorteiaPe
 import { registraSessoes, garanteSessoes, fotosMap, fotoImg, votosPendentes, pautaDoProcesso, painelPauta, quantosAptos } from './sessoes.js';
 import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { registraComunicacoes } from './comunicacoes.js';
+import { registraExportar, menuExportar } from './exportar.js';
 import { botDepois, garanteBot, cardDm, registraBot, entregaFila } from './bot.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
 import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, ehPGR, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
@@ -396,7 +397,7 @@ app.get('/processo/:n', async c => {
   let sv = '', pp = '';
   try { const r = await painelPauta(db, u, p); lib0 = r.lib; pp = r.html; } catch { pp = ''; }
   try { const pa = await pautaDoProcesso(db, p.id); if (pa.length) sv = html`<div class="cd"><h2>Sessões virtuais</h2>${pa.map(x => html`<p style="margin:0 0 6px"><a href="/sessoes/${x.sid}/item/${x.id}">Sessão Virtual ${x.numero}/${x.ano}</a> – ${x.status === 'julgado' ? 'julgado' : x.status === 'em_julgamento' ? (x.sstatus === 'aberta' ? 'em votação' : x.sstatus === 'agendada' ? 'em pauta' : 'encerrada') : x.status}</p>`)}</div>`; } catch { sv = ''; }
-  return pagina(c, titulo, 'Processo', html`${topo(partesHtml)}<div class="cd"><h2>Andamentos</h2><div class="sc"><table><tr><th>Seq.</th><th>Data/hora</th><th>Movimentação</th><th>Responsável</th>${eAdm ? raw('<th>Ações</th>') : ''}</tr>${linhas}</table></div></div>${pp}${sv}${movForm}${sig}${adm}`, 200, OPC);
+  return pagina(c, titulo, 'Processo', html`${topo(partesHtml)}<div class="cd"><div class="cdh"><h2>Andamentos</h2>${menuExportar(p)}</div><div class="sc"><table><tr><th>Seq.</th><th>Data/hora</th><th>Movimentação</th><th>Responsável</th>${eAdm ? raw('<th>Ações</th>') : ''}</tr>${linhas}</table></div></div>${pp}${sv}${movForm}${sig}${adm}`, 200, OPC);
 });
 async function painelAdminProcesso(db, p, partes) {
   const mins = (await db.prepare("SELECT * FROM ministros WHERE status!='vago' ORDER BY nome").all()).results;
@@ -878,6 +879,7 @@ registraSessoes(app, { falha, volta, txt, mov, log, podeVer, agora });
 registraDespacho(app, { volta, mov, log, podeVer });
 registraComunicacoes(app, { volta, mov, log });
 registraBot(app, { volta, log });
+registraExportar(app, { podeVer, etiquetas, perfilCom, rotulosDe });
 
 // fetch = o site; scheduled = rede de segurança do bot de DMs (cron de 1 em 1 minuto, ver wrangler.toml)
 export default { fetch: app.fetch, scheduled: (_ev, env, ctx) => ctx.waitUntil(entregaFila(env).catch(e => console.error('bot-dm', e && e.message))) };
