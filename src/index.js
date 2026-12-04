@@ -879,7 +879,7 @@ registraSessoes(app, { falha, volta, txt, mov, log, podeVer, agora });
 registraDespacho(app, { volta, mov, log, podeVer });
 registraComunicacoes(app, { volta, mov, log });
 registraBot(app, { volta, log });
-registraExportar(app, { podeVer, etiquetas, perfilCom, rotulosDe });
+registraExportar(app, { podeVer, etiquetas, perfilCom, rotulosDe, garanteArquivos });
 
 // fetch = o site; scheduled = rede de segurança do bot de DMs (cron de 1 em 1 minuto, ver wrangler.toml)
 export default { fetch: app.fetch, scheduled: (_ev, env, ctx) => ctx.waitUntil(entregaFila(env).catch(e => console.error('bot-dm', e && e.message))) };

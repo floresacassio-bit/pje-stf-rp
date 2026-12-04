@@ -404,3 +404,22 @@ table.tp{min-width:520px}
 .xp-rod{margin-top:22px;padding-top:10px;border-top:1px solid var(--linha);font-size:12px;color:var(--mudo)}
 @media print{.xpg{border:0;border-radius:0;padding:0;max-width:none;margin:0}.xpg .folha{border:0;padding:0;margin-top:8px}.xp-mov{break-inside:auto}.xp-mov h3,.xs-m{break-after:avoid}.xp-capa{break-inside:avoid}}
 @media(max-width:600px){.xpg{padding:18px 16px}.xp-capa th{width:auto;white-space:normal;display:block;padding-bottom:0;border-top:1px solid var(--linha)}.xp-capa td{display:block;border-top:0}.xp-m{right:auto;left:0}}
+/* Exportar: sumário, anexos abertos (PDF e imagem) e aviso de preparo */
+.xp-st{margin:0 0 12px;padding:8px 12px;border-radius:6px;background:var(--info-bg);border:1px solid var(--info-bd);color:var(--info-tx);font-weight:600}
+.xp-sum ol{margin:8px 0 0;padding-left:0;list-style:none}
+.xp-sum>ol>li{padding:5px 0;border-bottom:1px solid var(--linha)}
+.xp-sum a{color:var(--tx);text-decoration:none}.xp-sum a:hover{color:var(--v);text-decoration:underline}
+.xp-sum ul{margin:3px 0 0 34px;padding:0;list-style:none;font-size:13px}.xp-sum ul a{color:var(--v7)}
+.xs-d,.xs-t{color:var(--mudo);font-size:12.5px;font-weight:400}.xs-t{border:1px solid var(--linha2);border-radius:999px;padding:0 7px;margin-left:4px}
+.xp-ax{margin-top:14px}.xp-ax h4{margin:0 0 8px;font-size:14px;color:var(--v)}
+.xp-pg,.xp-img{display:block;width:100%;height:auto;max-width:100%;margin:0 0 10px;border:1px solid var(--linha2)}
+.xp-img{max-width:min(100%,720px)}
+.xp-er a{font-weight:600}
+@media print{
+  .xp-novo{break-before:page}
+  .xp-sum{break-inside:auto}.xp-sum>ol>li{break-inside:avoid}
+  .xp-ax{break-before:page;margin-top:0}.xp-ax h4{break-after:avoid;margin-bottom:6px}
+  .xp-pg,.xp-img{border:0;margin:0;max-height:23.5cm;width:auto;max-width:100%;object-fit:contain;margin-inline:auto}
+  .xp-pg+.xp-pg{break-before:page}
+  .xp-pg{break-inside:avoid}
+}

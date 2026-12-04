@@ -31,7 +31,7 @@ const DELIB = /^(despacho|decis|extin|ac[oó]rd|senten|referend|julgado)/i;
 const DELIB_DOC = /^(DESPACHO|DECIS|EXTIN|ACÓRD|ACORD)/i;
 const nomeDoc = t => { const x = String(t || 'Documento').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 
-export function registraExportar(app, { podeVer, etiquetas, perfilCom, rotulosDe }) {
+export function registraExportar(app, { podeVer, etiquetas, perfilCom, rotulosDe, garanteArquivos }) {
   const nega = (c, p, titulo) => pagina(c, 'Exportar – ' + titulo, 'Exportar processo', html`<div class="cd"><h2>Processo restrito</h2><p>O processo está em segredo de justiça ou sigilo. A exportação é restrita às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p></div>`, 403, { h1: '', crumb: titulo });
 
   app.get('/processo/:n/exportar', async c => {
@@ -70,7 +70,11 @@ export function registraExportar(app, { podeVer, etiquetas, perfilCom, rotulosDe
     await garanteDocs(db);
     const docs = new Map((await db.prepare('SELECT * FROM documentos WHERE processo_id=?').bind(p.id).all()).results.map(d => [d.andamento_id, d]));
     if (modo === 'deliberacoes') lista = ands.filter(a => DELIB.test(a.titulo) || (docs.has(a.id) && DELIB_DOC.test((() => { try { return JSON.parse(docs.get(a.id).estado).tipo || ''; } catch { return ''; } })())));
-    const anx = (await db.prepare('SELECT x.* FROM anexos x WHERE x.andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?) ORDER BY x.id').bind(p.id).all()).results;
+    // Anexos: arquivos enviados (arquivo:ID) com nome e tipo, e links externos (https)
+    await garanteArquivos(db);
+    const anx = (await db.prepare("SELECT x.*, f.id AS fid, f.nome AS arq_nome, f.mime FROM anexos x LEFT JOIN arquivos f ON x.url='arquivo:'||f.id AND f.completo=1 WHERE x.andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?) ORDER BY x.id").bind(p.id).all()).results;
+    const tipoAx = x => !x.fid ? (/^https?:\/\//i.test(x.url) ? 'link' : 'ausente') : x.mime === 'application/pdf' ? 'pdf' : /^image\/(jpeg|png|gif|webp)$/.test(x.mime) ? 'img' : 'outro';
+    let nPdf = 0;
 
     // ---- capa ----
     const partes = (await db.prepare('SELECT * FROM partes WHERE processo_id=? ORDER BY id').bind(p.id).all()).results;
@@ -92,14 +96,27 @@ export function registraExportar(app, { podeVer, etiquetas, perfilCom, rotulosDe
         const s = estadoOk(js); return s ? html`<div class="folha">${docHtml(s, false)}</div>` : '';
       } catch { return ''; }
     };
+    const axBloco = (a, x, k) => {
+      const t = tipoAx(x), rotulo = html`Anexo ${a.seq}.${k + 1} – ${x.titulo}`;
+      const corpo = t === 'pdf' ? (nPdf++, html`<div class="xp-pdf" data-pdf="/arquivo/${x.fid}" data-ax="${x.id}"><p class="xs-a">Carregando o arquivo…</p></div><noscript><p class="xs-a">Este arquivo só abre com o JavaScript ligado. <a href="/arquivo/${x.fid}">Abrir o PDF</a></p></noscript>`)
+        : t === 'img' ? html`<img class="xp-img" src="/arquivo/${x.fid}" alt="${x.titulo}">`
+        : t === 'outro' ? html`<p class="xs-a">Arquivo “${x.arq_nome}” em formato que não pode ser aberto aqui. <a href="/arquivo/${x.fid}">Baixar o arquivo</a></p>`
+        : t === 'link' ? html`<p class="xs-a">Link externo (não incluído): <a href="${x.url}">${x.url}</a></p>`
+        : html`<p class="xs-a">Arquivo indisponível.</p>`;
+      return html`<div class="xp-ax" id="a-${x.id}"><h4>${rotulo}</h4>${corpo}</div>`;
+    };
     const mov = a => {
       const ax = anx.filter(x => x.andamento_id === a.id);
-      return html`<section class="xp-mov"><h3><span class="xs-n">${a.seq}</span> ${a.titulo}</h3><p class="xs-m">${fmtRpHora(a.quando) || fmt(a.quando)} · ${respHtml(a.responsavel, p.relator)}</p>${a.descricao ? html`<p>${a.descricao}</p>` : ''}${a.conteudo && !docs.has(a.id) ? html`<div class="xs-c">${raw(limpa(a.conteudo))}</div>` : ''}${peca(a)}${ax.length ? html`<p class="xs-a">Anexo(s): ${ax.map((x, i) => html`${i ? ' · ' : ''}<a href="${x.url}">${x.titulo}</a>`)}</p>` : ''}</section>`;
+      return html`<section class="xp-mov" id="m-${a.seq}"><h3><span class="xs-n">${a.seq}</span> ${a.titulo}</h3><p class="xs-m">${fmtRpHora(a.quando) || fmt(a.quando)} · ${respHtml(a.responsavel, p.relator)}</p>${a.descricao ? html`<p>${a.descricao}</p>` : ''}${a.conteudo && !docs.has(a.id) ? html`<div class="xs-c">${raw(limpa(a.conteudo))}</div>` : ''}${peca(a)}${ax.map((x, k) => axBloco(a, x, k))}</section>`;
     };
-    const movs = modo === 'capa' ? '' : lista.length ? html`<h2 class="xp-h">Movimentações <small>(${lista.length}${lista.length === ands.length ? '' : ' de ' + ands.length})</small></h2>${lista.map(mov)}` : html`<h2 class="xp-h">Movimentações</h2><p class="vazio">Nenhuma movimentação ${modo === 'deliberacoes' ? 'de despacho ou decisão' : 'neste período'}.</p>`;
+    // Sumário (com ligações para cada movimentação e cada anexo; o nº de páginas dos PDFs entra quando eles carregam)
+    const sumario = lista.length ? html`<nav class="xp-sum" aria-label="Sumário"><h2 class="xp-h">Sumário</h2><ol>${lista.map(a => { const ax = anx.filter(x => x.andamento_id === a.id); return html`<li><a href="#m-${a.seq}"><span class="xs-n">${a.seq}</span> <b>${a.titulo}</b> <span class="xs-d">${fmtRpHora(a.quando) || fmt(a.quando)}</span></a>${docs.has(a.id) ? html` <span class="xs-t">documento</span>` : ''}${ax.length ? html`<ul>${ax.map((x, k) => html`<li><a href="#a-${x.id}">Anexo ${a.seq}.${k + 1} – ${x.titulo}</a>${tipoAx(x) === 'pdf' ? html` <span class="xs-d" data-pgs="${x.id}"></span>` : ''}</li>`)}</ul>` : ''}</li>`; })}</ol></nav>` : '';
+    const movs = modo === 'capa' ? '' : lista.length ? html`${sumario}<h2 class="xp-h xp-novo">Movimentações <small>(${lista.length}${lista.length === ands.length ? '' : ' de ' + ands.length})</small></h2>${lista.map(mov)}` : html`<h2 class="xp-h">Movimentações</h2><p class="vazio">Nenhuma movimentação ${modo === 'deliberacoes' ? 'de despacho ou decisão' : 'neste período'}.</p>`;
 
     const gerado = new Date().toISOString();
     const pag = html`<div class="xpg"><header class="xp-cab"><div class="xp-org">Supremo Tribunal Federal · Processo Judicial Eletrônico</div><h1>${titulo}</h1><p class="xp-sub">${resumo}</p><div class="xp-tags">${sigiloTag(p.sigilo)}${etiquetas(p)}</div></header>${capa}${movs}<footer class="xp-rod">Exportado em ${fmtRpHora(gerado) || fmt(gerado)}${u ? ' por ' + u.nome : ''} · PJe-STF RP</footer></div>`;
-    return pagina(c, 'Exportar – ' + titulo, 'Exportar processo', html`<style>@page{size:A4;margin:2cm 2cm 2cm 2.2cm}</style><div class="eb-acoes no-print">${vt}<span class="sp"></span><span class="eb-st">${resumo}</span><button type="button" class="btn" data-print>Imprimir / salvar em PDF</button></div><p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”.</p>${pag}`, 200, opc);
+    const espera = nPdf > 0;
+    const st = espera ? html`<p class="xp-st no-print" id="xp-st" role="status">Preparando os arquivos em PDF (${nPdf})… o botão de imprimir libera quando terminar.</p>` : '';
+    return pagina(c, 'Exportar – ' + titulo, 'Exportar processo', html`<style>@page{size:A4;margin:2cm 2cm 2cm 2.2cm}</style><div class="eb-acoes no-print">${vt}<span class="sp"></span><span class="eb-st">${resumo}</span><button type="button" class="btn" data-print ${espera ? raw('data-espera disabled') : ''}>Imprimir / salvar em PDF</button></div>${st}<p class="nt no-print">Para gerar o PDF: clique em “Imprimir / salvar em PDF”, escolha “Salvar como PDF” e desmarque “Cabeçalhos e rodapés”. Os PDFs e as imagens anexados entram abertos, na ordem do sumário.</p>${pag}`, 200, espera ? { ...opc, js: [...opc.js, '/exportar.js'] } : opc);
   });
 }
