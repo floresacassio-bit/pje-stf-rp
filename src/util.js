@@ -41,6 +41,7 @@ function traduz(tag, attrs) {
   return OK.has(tag) ? [tag] : [];
 }
 export function limpa(s = '') {
+  if (s == null) s = '';   // null/undefined viravam o texto "null" (voto só em arquivo aparecia como "null")
   const pilha = [], fecha = e => e.out.slice().reverse().map(x => `</${x.split(' ')[0]}>`).join('');
   let r = String(lixo(String(s).slice(0, 50000))).replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>|([<>])/g, (m, sl, tag, attrs, lone) => {
     if (lone) return lone === '<' ? '&lt;' : '&gt;';
@@ -114,6 +115,7 @@ function traduzDoc(tag, attrs) {
   return [];
 }
 export function limpaDoc(s = '') {
+  if (s == null) s = '';
   const pilha = [], fecha = e => e.out.slice().reverse().map(x => `</${x.split(' ')[0]}>`).join('');
   let r = String(lixo(String(s).slice(0, 200000))).replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>|([<>])/g, (m, sl, tag, attrs, lone) => {
     if (lone) return lone === '<' ? '&lt;' : '&gt;';

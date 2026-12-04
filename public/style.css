@@ -423,3 +423,8 @@ table.tp{min-width:520px}
   .xp-pg+.xp-pg{break-before:page}
   .xp-pg{break-inside:avoid}
 }
+/* Voto anexado, aberto na própria página */
+.anx-ab{margin-top:16px}
+.anx-ab .anx a{margin-left:6px;font-weight:600}
+.vx-leitor{max-width:900px;margin:10px auto 0}
+.vx-leitor .xp-pg,.anx-ab .xp-img{box-shadow:0 1px 4px var(--sombra)}
