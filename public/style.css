@@ -412,7 +412,7 @@ table.tp{min-width:520px}
 .xp-sum ul{margin:3px 0 0 34px;padding:0;list-style:none;font-size:13px}.xp-sum ul a{color:var(--v7)}
 .xs-d,.xs-t{color:var(--mudo);font-size:12.5px;font-weight:400}.xs-t{border:1px solid var(--linha2);border-radius:999px;padding:0 7px;margin-left:4px}
 .xp-ax{margin-top:14px}.xp-ax h4{margin:0 0 8px;font-size:14px;color:var(--v)}
-.xp-pg,.xp-img{display:block;width:100%;height:auto;max-width:100%;margin:0 0 10px;border:1px solid var(--linha2);background:#fff}
+.xp-pg,.xp-img{display:block;width:100%;height:auto;max-width:100%;margin:0 0 10px;border:1px solid var(--linha2)}
 .xp-img{max-width:min(100%,720px)}
 .xp-er a{font-weight:600}
 @media print{
