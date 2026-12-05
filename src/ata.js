@@ -114,9 +114,39 @@ export function decisao({ it, p, votos, mapa, ms, s }) {
 }
 
 // ---------- Rotas ----------
+const TIPOS_PRES = { determinacao: 'Determinação da Presidência', retificacao: 'Correção de erro material', providencia: 'Outra providência da Presidência' };
+// Data e hora de RP de um instante real (sem data real: se o relógio do RP estiver parado, diz isso em vez de mostrar outra data)
+const rpHora = iso => { const r = iso ? dataRP(Date.parse(iso)) : null; return r ? `${z2(r.dia)}/${z2(r.mes)}/${r.ano} às ${z2(r.h)}:${z2(r.m)}` : ''; };
+const paras = t => String(t).split(/\n+/).filter(Boolean).map(l => html`<p class="at-ptx">${l}</p>`);
 export function registraAta(app, d) {
-  const { ministrosTodos, verItem, nomeSessao, garanteSessoes, placarDe, STSESSAO, tag } = d;
+  const { ministrosTodos, verItem, nomeSessao, garanteSessoes, placarDe, STSESSAO, tag, falha, volta, log, agora } = d;
+  // Só a Presidência do STF (ministro presidente) registra determinações na ata; nem a administração faz isso
+  const presidente = u => !!(u && u.ministro && u.ministro.presidente);
   const sigla = c => String(c).replace(/[^A-Za-z0-9 .\-]/g, '').toUpperCase();
+
+  app.post('/sessoes/:id/ata/presidencia', async c => {
+    const u = c.get('u'), db = c.env.DB; if (!presidente(u)) return c.text('Acesso negado: só a Presidência do Tribunal registra determinações na ata.', 403);
+    await garanteSessoes(db); const sid = parseInt(c.req.param('id'), 10), url = `/sessoes/${sid}/ata`;
+    const s = await db.prepare('SELECT * FROM sessoes WHERE id=?').bind(sid).first(); if (!s) return falha(c, 'Sessão não encontrada.');
+    const b = await c.req.parseBody(), tipo = Object.hasOwn(TIPOS_PRES, b.tipo) ? b.tipo : 'determinacao';
+    const texto = String(b.texto || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (texto.length < 5) return falha(c, 'Escreva o texto da determinação.');
+    if (texto.length > 2000) return falha(c, 'O texto passou de 2000 caracteres. Resuma ou divida em mais de um registro.');
+    let pid = null; if (b.pauta_id) { const it = await db.prepare('SELECT id FROM pauta WHERE id=? AND sessao_id=?').bind(parseInt(b.pauta_id, 10), sid).first(); if (!it) return falha(c, 'O processo escolhido não está na pauta desta sessão.'); pid = it.id; }
+    await db.prepare('INSERT INTO ata_pres(sessao_id,pauta_id,tipo,texto,autor_id,autor_nome,quando) VALUES(?,?,?,?,?,?,?)').bind(sid, pid, tipo, texto, u.ministro.id, u.ministro.nome, agora()).run();
+    await log(c, 'ata: ' + TIPOS_PRES[tipo].toLowerCase(), `sessão ${s.numero}-${s.ano}${pid ? ' · item ' + pid : ''}: ${texto.slice(0, 120)}`);
+    return volta(c, url, 'Registrado na ata, com o seu nome e a data. O registro não pode ser editado; se for preciso, torne-o sem efeito.');
+  });
+  app.post('/sessoes/:id/ata/presidencia/:rid/anular', async c => {
+    const u = c.get('u'), db = c.env.DB; if (!presidente(u)) return c.text('Acesso negado: só a Presidência do Tribunal mexe nos registros da ata.', 403);
+    await garanteSessoes(db); const sid = parseInt(c.req.param('id'), 10), url = `/sessoes/${sid}/ata`, rid = parseInt(c.req.param('rid'), 10);
+    const r = await db.prepare('SELECT * FROM ata_pres WHERE id=? AND sessao_id=?').bind(rid, sid).first(); if (!r) return falha(c, 'Registro não encontrado.');
+    if (r.anulada_em) return volta(c, url, '', 'Este registro já foi tornado sem efeito.');
+    const b = await c.req.parseBody(), motivo = String(b.motivo || '').trim().slice(0, 300);
+    await db.prepare('UPDATE ata_pres SET anulada_em=?, anulada_por=?, anulada_motivo=? WHERE id=?').bind(agora(), u.ministro.nome, motivo, rid).run();
+    await log(c, 'ata: registro tornado sem efeito', `sessão ${sid} · registro ${rid}${motivo ? ': ' + motivo : ''}`);
+    return volta(c, url, 'Registro tornado sem efeito. Ele continua aparecendo na ata, riscado, com a data e o seu nome.');
+  });
 
   app.get('/sessoes/:id/ata', async c => {
     const u = c.get('u'), db = c.env.DB; await garanteSessoes(db);
@@ -203,6 +233,14 @@ ${integra(it, vs, relM)}</div>`);
       blocos.push(html`<div class="at-rel"><span>MIN. ${relM ? tc(relM.nome) : '–'}</span></div>${itensHtml}`);
     }
 
+    // Determinações da Presidência: acréscimos separados do texto gerado, com autoria e data; quem não vê o processo (segredo) não vê o texto
+    const pres = (await db.prepare('SELECT * FROM ata_pres WHERE sessao_id=? ORDER BY id').bind(s.id).all()).results, ehPres = presidente(u);
+    const rotItem = r => { const it = r.pauta_id && itens.find(i => i.id === r.pauta_id); return it ? `${nomeClasse(it.classe)} ${NUM(it.numero)}` : ''; };
+    const blocoPres = pres.length ? html`<div class="at-pres"><p class="at-jul">Determinações da Presidência</p><p class="at-pnota">Acréscimos registrados pela Presidência do Tribunal. Não fazem parte do texto gerado pelo sistema a partir dos votos e do resultado.</p>${pres.map(r => {
+      const it = r.pauta_id && itens.find(i => i.id === r.pauta_id), vis = !it || verItem(u, it), onde = rotItem(r), quando = rpHora(r.quando), qa = rpHora(r.anulada_em);
+      return html`<div class="at-pe${r.anulada_em ? ' anul' : ''}"><p class="at-pt"><b>${TIPOS_PRES[r.tipo] || r.tipo}</b>${onde ? html` · ${onde}` : ''}${r.anulada_em ? html` <span class="at-pa">(tornada sem efeito)</span>` : ''}</p>${vis ? paras(r.texto) : html`<p class="at-ptx">Registro sobre processo sob segredo de justiça. O conteúdo é restrito.</p>`}<p class="at-pm">Registrada por ${titulo({ nome: r.autor_nome })}, Presidente do Tribunal${quando ? ' em ' + quando : ''}.${r.anulada_em ? html` Tornada sem efeito por ${titulo({ nome: r.anulada_por || r.autor_nome })}${qa ? ' em ' + qa : ''}${r.anulada_motivo && vis ? ': ' + r.anulada_motivo : ''}.` : ''}</p>${ehPres && !r.anulada_em ? html`<form class="no-print at-an" method="post" action="/sessoes/${s.id}/ata/presidencia/${r.id}/anular" data-confirma="Tornar este registro sem efeito? Ele continua aparecendo na ata, riscado, com o seu nome e a data."><input name="motivo" maxlength="300" placeholder="Motivo (opcional)" aria-label="Motivo"><button class="bs">Tornar sem efeito</button></form>` : ''}</div>`;
+    })}</div>` : '';
+    const formPres = ehPres ? html`<details class="cd no-print at-form"><summary>Registrar determinação da Presidência</summary><form method="post" action="/sessoes/${s.id}/ata/presidencia" style="margin-top:12px" data-confirma="Registrar na ata? O registro não poderá ser editado nem apagado, só tornado sem efeito."><label>Tipo<select name="tipo">${Object.entries(TIPOS_PRES).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></label><label>Processo (opcional)<select name="pauta_id"><option value="">Toda a sessão</option>${itens.map(i => html`<option value="${i.id}">${nomeClasse(i.classe)} ${NUM(i.numero)}</option>`)}</select></label><label>Texto<textarea name="texto" rows="4" maxlength="2000" required placeholder="Ex.: Comunique-se imediatamente ao Presidente da República e ao Presidente da Assembleia Nacional, independentemente da publicação do acórdão."></textarea></label><p class="nt">Fica registrado na ata com o seu nome e a data, separado do texto gerado pelo sistema. O registro não pode ser editado nem apagado: só pode ser tornado sem efeito, e continua aparecendo riscado. Vale para ata provisória e definitiva e não reabre a sessão.</p><button class="btn">Registrar na ata</button></form></details>` : '';
     const num = `${sx.numero}-${sx.ano}`, per = periodoExtenso(sx.inicio, sx.fim);
     const cabHtml = html`<div class="at-cab"><p class="at-t1">Sessão virtual ${org.de} ${num}</p>${sx.inicio || sx.fim ? html`<p class="at-t2">Do período de ${dataBR(sx.inicio)}${sx.hIni ? ' ' + sx.hIni : ''}${sx.fim ? ' a ' + dataBR(sx.fim) + (sx.hFim ? ' ' + sx.hFim : '') : ''}</p>` : ''}<p class="at-t3">Ata de julgamento</p><p class="at-t4">${org.nome} · Sessão virtual</p>${enc ? '' : html`<p class="at-prov">Ata provisória: a sessão ainda não foi encerrada</p>`}</div>`;
     const abertura = `Ata da ${sx.numero}ª (${ordinalF(sx.numero)}) sessão virtual ${org.de} do Supremo Tribunal Federal${per ? ', realizada no período de ' + per : ''}.`;
@@ -216,7 +254,7 @@ ${enc ? '' : html`<p class="nt no-print">A ata é montada com o que já foi vota
 <p class="at-comp"><b>Composição:</b> Ministros ${lista(compTxt)}.</p>
 <p class="at-jul">Julgamentos</p>
 ${blocos.length ? blocos : html`<p class="at-vazio">Nenhum processo foi incluído em pauta nesta sessão.</p>`}
-</div></div></div></div>`;
+${blocoPres}</div></div>${formPres}</div></div>`;
     return pagina(c, `Ata – ${nomeSessao(s)}`, 'Ata da sessão', corpo, 200, { h1: '', crumb: html`<a href="/sessoes">Sessões virtuais</a> › <a href="/sessoes/${s.id}">${nomeSessao(s)}</a> › Ata`, css: ['/editor.css'], js: nPdf ? ['/editor.js', '/leitor.js', '/exportar.js'] : ['/editor.js'], wide: true });
   });
 }
