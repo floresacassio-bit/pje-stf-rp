@@ -39,6 +39,9 @@ export const garanteSessoes = db => tab ||= db.batch([
   db.prepare('CREATE INDEX IF NOT EXISTS ix_vanx_a ON voto_anexos(arquivo_id)'),
   // Voto redigido no editor do site (documento formatado no padrão dos votos do STF): um por ministro em cada item da pauta
   db.prepare('CREATE TABLE IF NOT EXISTS voto_docs(pauta_id INTEGER NOT NULL REFERENCES pauta(id) ON DELETE CASCADE, ministro_id INTEGER NOT NULL, estado TEXT NOT NULL, atualizado TEXT NOT NULL, PRIMARY KEY(pauta_id, ministro_id))'),
+  // Determinações da Presidência registradas na ata (acréscimos, nunca editados nem apagados: só "tornados sem efeito")
+  db.prepare('CREATE TABLE IF NOT EXISTS ata_pres(id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL REFERENCES sessoes(id) ON DELETE CASCADE, pauta_id INTEGER, tipo TEXT NOT NULL, texto TEXT NOT NULL, autor_id INTEGER NOT NULL, autor_nome TEXT NOT NULL, quando TEXT NOT NULL, anulada_em TEXT, anulada_por TEXT, anulada_motivo TEXT)'),
+  db.prepare('CREATE INDEX IF NOT EXISTS ix_atapres_s ON ata_pres(sessao_id, id)'),
   db.prepare(SQL_LIB),
   db.prepare('CREATE INDEX IF NOT EXISTS ix_lib_p ON liberacoes(processo_id, status)'),
   db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS ux_lib_ativa ON liberacoes(processo_id) WHERE status='liberado'"),
@@ -525,7 +528,7 @@ ${texto ? html`<article class="leitura">${raw(limpa(texto))}</article>` : ''}${a
   });
   const nega = c => c.text('Acesso negado.', 403);
 
-  registraAta(app, { gere, ministrosTodos, verItem, nomeSessao, garanteSessoes, placarDe, ROT, STSESSAO, tag });
+  registraAta(app, { gere, ministrosTodos, verItem, nomeSessao, garanteSessoes, placarDe, ROT, STSESSAO, tag, falha, volta, log, agora });
   registraVotos(app, { carregaItem, ministrosTodos, gere, aud, nomeSessao, garanteSessoes, volta, podeVer });
 
   agir('proposta', ({ u, s, it, mapa }) => {
