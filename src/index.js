@@ -383,7 +383,7 @@ app.get('/processo/:n', async c => {
   const eAdm = !!(u && u.admin), vazio = raw('<td></td>');
   const linhas = ands.map((a, i) => {
     const ax = anx.filter(x => x.andamento_id === a.id);
-    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${a.seq}</td><td>${quandoRp(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${docs.has(a.id) ? html`<div style="margin-top:6px"><a class="bs bdoc" href="/processo/${p.numero}/documento/${a.seq}">${ico('arq')}<span>${nomeDoc(a.titulo)}</span></a></div>` : a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}${ax.length ? html`<div class="vanx-w"><button type="button" class="vanx" data-sub="${a.id}" aria-expanded="false">Ver anexo(s)</button></div>` : ''}</td><td>${respHtml(a.responsavel, p.relator)}</td>${eAdm ? html`<td class="ac"><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${ax.map((x, j) => html`<tr class="sub" data-m="${a.id}" hidden><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
+    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${a.seq}</td><td>${quandoRp(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${docs.has(a.id) ? html`<div style="margin-top:6px"><a class="bs bdoc" href="/processo/${p.numero}/documento/${a.seq}">${ico('arq')}<span>${nomeDoc(a.titulo)}</span></a></div>` : a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}${ax.length ? html`<div class="vanx-w"><button type="button" class="vanx" data-sub="${a.id}" aria-expanded="false">Ver anexo(s)</button></div>` : ''}</td><td>${respHtml(a.responsavel, p.relator)}</td>${eAdm ? html`<td class="ac"><details class="cn"><summary>Corrigir nome</summary><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/nome"><input name="titulo" value="${a.titulo}" maxlength="120" required aria-label="Novo nome da movimentação ${a.seq}"><button class="bs">Salvar</button></form></details><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${ax.map((x, j) => html`<tr class="sub" data-m="${a.id}" hidden><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
   });
   // Ferramentas por perfil
   const eRel = u && u.ministro && (u.ministro.id === p.relator_id);
@@ -586,7 +586,7 @@ app.post('/protocolar', async c => {
 
 // ---------- Administração ----------
 const adm = async (c, next) => { const u = c.get('u'); if (u && u.admin) return next(); if (u && u.teste) return falha(c, 'Saia do modo de teste (botão no menu lateral) para acessar a administração.'); if (u && u.ehAdmin) return falha(c, 'Entre no modo administrativo pelo botão “Acesso administrativo” do menu lateral.'); return c.text('Acesso restrito à administração.', 403); };
-app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm);
+app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/andamento/:id/nome', adm);
 // ---------- Modo de teste: o administrador vê o site como advogado ou ministro ----------
 const ADV_TESTE = 'teste-advogado';
 app.get('/admin/teste', async c => {
@@ -865,6 +865,18 @@ app.post('/processo/:n/andamento/:id/excluir', async c => {
   ]);
   await log(c, 'excluiu movimentação', `${a.classe} ${NUM(a.numero)}: mov. ${a.seq} (${a.titulo})`);
   return volta(c, '/processo/' + n, `Movimentação ${a.seq} excluída.`);
+});
+app.post('/processo/:n/andamento/:id/nome', async c => {
+  // Correção de grafia do nome da movimentação: não cria movimentação, não muda data, ordem nem notificações. Fica só no log interno.
+  const db = c.env.DB, n = parseInt(c.req.param('n'), 10), id = parseInt(c.req.param('id'), 10), b = await c.req.parseBody();
+  const a = await db.prepare('SELECT a.id,a.seq,a.titulo,p.classe,p.numero FROM andamentos a JOIN processos p ON p.id=a.processo_id WHERE a.id=? AND p.numero=?').bind(id, n).first();
+  if (!a) return falha(c, 'Movimentação não encontrada.');
+  const novo = up(String(b.titulo || '').replace(/\s+/g, ' '));
+  if (!novo) return falha(c, 'Informe o nome correto da movimentação.');
+  if (novo === a.titulo) return volta(c, '/processo/' + n, 'O nome já estava assim. Nada foi alterado.');
+  await db.prepare('UPDATE andamentos SET titulo=? WHERE id=?').bind(novo, a.id).run();
+  await log(c, 'corrigiu nome de movimentação', `${a.classe} ${NUM(a.numero)}: mov. ${a.seq}: “${a.titulo}” → “${novo}”`);
+  return volta(c, '/processo/' + n, `Nome da movimentação ${a.seq} corrigido.`);
 });
 app.post('/processo/:n/redistribuir', async c => {
   const db = c.env.DB, n = parseInt(c.req.param('n'), 10), b = await c.req.parseBody();
