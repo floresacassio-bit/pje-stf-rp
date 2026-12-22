@@ -48,7 +48,7 @@ export const canalDe = async (db, env, tipo) => (await cfgGet(db, 'discord_canal
 // ---------- Mensagens ----------
 // Data do registro histórico: data de RP; se o instante caiu numa pausa (sem data de RP), a data real, marcada como off-RP
 const dataHist = iso => fmtRp(iso) || (iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + ' (off-RP)' : '');
-const nomeTopico = it => it.publico ? corta(`${it.classe} ${NUM(it.numero)} — ${limpa(it.assunto)}`, 100) : '🔒 Processo sigiloso';
+const nomeTopico = it => it.publico ? `${it.classe} ${NUM(it.numero)}` : '🔒 Processo sigiloso';   // só classe e número: o assunto não vai no título do post
 const autorDe = async (db, pid) => (await db.prepare("SELECT GROUP_CONCAT(nome, '; ') AS n FROM partes WHERE processo_id=? AND polo='autor'").bind(pid).first())?.n || '';
 
 const rod = it => ({ text: it.hist ? `PJe-STF RP · registro de ${it.hist}` : 'PJe-STF RP' });
