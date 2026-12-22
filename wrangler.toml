@@ -17,6 +17,7 @@ DISCORD_GUILD_ID = "1357867219798724688"
 DISCORD_OAB_ROLE_ID = "1525639981777944697"
 ADMIN_IDS = "1482302222837743729"
 SITE_URL = "https://pje-stf-rp.alrpdiscord-73b.workers.dev"
+DISCORD_CANAL_PJE = "1577010682837205133"   # canal #processo-judicial-eletrônico: autuação, distribuição e atos
 
 # Rede de segurança do bot de DMs: esvazia a fila de avisos a cada minuto
 [triggers]
@@ -32,6 +33,7 @@ DISCORD_GUILD_ID = "1357867219798724688"
 DISCORD_OAB_ROLE_ID = "1525639981777944697"
 ADMIN_IDS = "1482302222837743729"
 SITE_URL = "https://pje-stf-rp.alrpdiscord-73b.workers.dev"
+DISCORD_CANAL_PJE = "1577010682837205133"   # canal #processo-judicial-eletrônico: autuação, distribuição e atos
 
 [[previews.d1_databases]]
 binding = "DB"

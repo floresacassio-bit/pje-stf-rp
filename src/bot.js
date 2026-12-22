@@ -25,10 +25,10 @@ export const garanteBot = db => prontoBot ||= db.batch([
   db.prepare('CREATE TABLE IF NOT EXISTS dm_pref(discord_id TEXT PRIMARY KEY, ativo INTEGER NOT NULL DEFAULT 1)'),
 ]).catch(e => { prontoBot = null; throw e; });
 
-const cfgGet = async (db, k) => (await db.prepare('SELECT valor FROM config WHERE chave=?').bind(k).first())?.valor ?? null;
-const cfgSet = (db, k, v) => db.prepare('INSERT INTO config(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor').bind(k, String(v));
+export const cfgGet = async (db, k) => (await db.prepare('SELECT valor FROM config WHERE chave=?').bind(k).first())?.valor ?? null;
+export const cfgSet = (db, k, v) => db.prepare('INSERT INTO config(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor').bind(k, String(v));
 
-async function discord(env, metodo, caminho, corpo) {
+export async function discord(env, metodo, caminho, corpo) {
   const r = await fetch(API + caminho, { method: metodo, headers: { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN, 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (pje-stf-rp, 1.0)' }, body: corpo ? JSON.stringify(corpo) : undefined });
   let j = null; try { j = await r.json(); } catch { /* sem corpo */ }
   return { s: r.status, j: j || {} };
@@ -185,7 +185,7 @@ export function registraBot(app, { volta, log }) {
     const tipoTxt = { concluso: 'Concluso ao relator', despacho: 'Despacho/decisão' }, estTxt = { pend: 'Na fila', ok: 'Enviado', falhou: 'Falhou', ignorado: 'Desativado pela pessoa' };
     return pagina(c, 'Bot do Discord', 'Bot do Discord', html`${extra.resultado || ''}<div class="cd"><h2>Situação</h2>${estado}
 <p>Fila: <b>${n.pend || 0}</b> aguardando · <b>${n.ok || 0}</b> enviadas · <b>${n.falhou || 0}</b> com falha · <b>${n.ign || 0}</b> ignoradas (pessoa desativou).</p>
-${env.DISCORD_BOT_TOKEN ? html`<form class="il" method="post" action="/admin/bot/teste"><button class="bs">Enviar uma DM de teste para mim</button></form>` : ''}</div>
+${env.DISCORD_BOT_TOKEN ? html`<form class="il" method="post" action="/admin/bot/teste"><button class="bs">Enviar uma DM de teste para mim</button></form>` : ''}<p><a href="/admin/discord">Publicações automáticas no canal do PJe →</a></p></div>
 ${env.DISCORD_BOT_TOKEN ? html`<div class="cd"><h2>Enviar mensagem personalizada</h2>
 <p>Manda uma DM do bot para quem você quiser, pelo ID do Discord. Para achar o ID: no Discord, ligue o <i>Modo desenvolvedor</i> (Configurações › Avançado), clique com o botão direito na pessoa e escolha <i>Copiar ID do usuário</i>. A pessoa precisa estar no servidor e aceitar mensagens diretas. Vale o que você escrever; quem recebe não vê quem enviou.</p>
 <form method="post" action="/admin/bot/enviar"><div class="bx"><label>ID(s) do Discord (até 10, separados por espaço ou vírgula)<input name="ids" required maxlength="400" inputmode="numeric" autocomplete="off" value="${f.ids || ''}" placeholder="ex.: 123456789012345678"></label>
