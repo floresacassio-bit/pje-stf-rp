@@ -329,6 +329,15 @@ export async function importaHistorico(db) {
   return rows;
 }
 export const progressoHistorico = async db => (await db.prepare("SELECT COALESCE(SUM(estado='pend'),0) AS pend, COALESCE(SUM(estado='ok'),0) AS ok, COALESCE(SUM(estado='falhou'),0) AS falhou FROM discord_posts WHERE dados LIKE ?").bind(HIST).first());
+// Esquece tudo o que consta como publicado (posts do fórum apagados à mão): apaga os registros de publicação e os posts guardados.
+// Não mexe no Discord nem nos processos; só as travas "Não publicar" da administração são mantidas. Depois, "Importar histórico" refaz tudo.
+export async function zeraPublicacoes(db) {
+  await garantePub(db);
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM discord_posts').first(), t = await db.prepare('SELECT COUNT(*) AS n FROM discord_threads').first();
+  await db.batch([db.prepare("DELETE FROM discord_posts WHERE NOT (estado='segurado' AND motivo='admin')"), db.prepare('DELETE FROM discord_threads')]);
+  const resta = await db.prepare('SELECT COUNT(*) AS n FROM discord_posts').first();
+  return { registros: n.n - resta.n, posts: t.n, mantidas: resta.n };
+}
 export const cancelaHistorico = async db => (await db.prepare("DELETE FROM discord_posts WHERE estado='pend' AND dados LIKE ?").bind(HIST).run()).meta?.changes ?? 0;
 
 // Depois de cada POST do site, tenta publicar em segundo plano (o cron de 1 min também chama); sem efeito no modo de teste
@@ -393,7 +402,15 @@ ${ligado ? html`<form class="il" method="post" action="/admin/discord/teste"><bu
 <div class="cd"><h2>Importar o histórico para o fórum</h2>${ligado ? html`<p>Cria o post de <b>todos os processos</b> do site e coloca neles a petição inicial, a distribuição e os atos que já existem (na íntegra, com os anexos), do mais antigo para o mais novo. <b>Não menciona ninguém</b>, marca cada mensagem como <i>registro de &lt;data no RP&gt;</i>, respeita o sigilo (processo não público vira “Processo sigiloso”) e não repete o que já foi publicado. Pode rodar de novo sem duplicar.</p>
 ${plano.length ? html`<p>Falta importar: <b>${plano.filter(x => x.tipo === 'autuacao').length}</b> post(s) de processo e <b>${plano.filter(x => x.tipo !== 'autuacao').length}</b> mensagem(ns) dentro deles.</p><form class="il" method="post" action="/admin/discord/historico" data-confirma="Criar ${plano.filter(x => x.tipo === 'autuacao').length} post(s) e ${plano.filter(x => x.tipo !== 'autuacao').length} mensagem(ns) no fórum? Sem menções; o sigilo é respeitado. Leva alguns minutos."><input type="hidden" name="acao" value="importar"><button class="btn">Importar histórico</button></form>` : html`<p>Nada novo para importar.</p>`}
 ${(hist.pend || hist.ok || hist.falhou) ? html`<p>Importação: <b>${hist.ok}</b> publicadas · <b>${hist.pend}</b> na fila · <b>${hist.falhou}</b> com falha.${hist.pend ? html` <form class="il" method="post" action="/admin/discord/historico" data-confirma="Cancelar o que ainda está na fila da importação? O que já foi publicado continua no fórum."><input type="hidden" name="acao" value="cancelar"><button class="bl">Cancelar o que falta</button></form>` : ''}</p>` : ''}` : html`<p>Ligue a publicação primeiro (token e ID do fórum).</p>`}</div>
+<div class="cd"><h2>Recomeçar do zero</h2><p>Use quando os posts do fórum foram <b>apagados à mão</b> no Discord e o site ainda acha que estão publicados. Isso faz o site <b>esquecer tudo o que consta como publicado</b>: todos os processos voltam a ficar pendentes de publicação (depois é só clicar em <i>Importar histórico</i>). <b>Não apaga nada no Discord nem nos processos</b>; só as travas <i>Não publicar no Discord</i> são mantidas.</p>
+<form class="il" method="post" action="/admin/discord/zerar" data-confirma="Esquecer tudo o que consta como publicado no Discord? Os processos voltam a ficar pendentes de publicação. Nada é apagado no Discord nem no site."><button class="bl">Zerar o que consta como publicado</button></form></div>
 <div class="cd"><h2>Últimas publicações</h2>${ult.length ? html`<div class="sc"><table><tr><th>Quando</th><th>Processo</th><th>Tipo</th><th>Situação</th></tr>${ult.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.criado.slice(0, 16).replace('T', ' ')}</td><td>${x.classe} ${NUM(x.numero)}</td><td>${tipoTxt[x.tipo] || x.tipo}${x.publico ? '' : ' (neutra)'}</td><td>${estTxt[x.estado] || x.estado}${x.motivo ? ' (' + x.motivo + ')' : ''}${x.erro ? html`<br><small>${x.erro}</small>` : ''}</td></tr>`)}</table></div>` : html`<p>Nada publicado ainda.</p>`}</div>`);
+  });
+
+  app.post('/admin/discord/zerar', async c => {
+    const db = c.env.DB, r = await zeraPublicacoes(db);
+    await log(c, 'zerou o registro de publicações no Discord', `${r.registros} registro(s) e ${r.posts} post(s) esquecidos; ${r.mantidas} trava(s) mantida(s)`);
+    return volta(c, '/admin/discord', `Pronto: o site esqueceu ${r.registros} publicação(ões) e ${r.posts} post(s). Tudo está pendente de publicação. Clique em "Importar histórico" para publicar de novo.`);
   });
 
   app.post('/admin/discord/historico', async c => {
