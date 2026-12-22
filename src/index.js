@@ -7,7 +7,7 @@ import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { registraComunicacoes } from './comunicacoes.js';
 import { registraExportar, menuExportar } from './exportar.js';
 import { botDepois, garanteBot, cardDm, registraBot, entregaFila } from './bot.js';
-import { pubDepois, publica, registraPub, pubDoProcesso, celulaDiscord } from './publica.js';
+import { pubDepois, publica, registraPub, pubDoProcesso, celulaDiscord, apagaPostDiscord } from './publica.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
 import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, ehPGR, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
 
@@ -400,10 +400,11 @@ app.get('/processo/:n', async c => {
   const sig = podeSigilo(u, p) ? html`<div class="cd"><h2>Nível de sigilo</h2><form class="il" method="post" action="/processo/${p.numero}/sigilo"><select name="nivel" aria-label="Nível de sigilo"><option value="publico" ${p.sigilo === 'publico' ? 'selected' : ''}>Público</option><option value="segredo" ${p.sigilo === 'segredo' ? 'selected' : ''}>Segredo de justiça</option><option value="absoluto" ${p.sigilo === 'absoluto' ? 'selected' : ''}>Sigilo absoluto</option></select><button class="bs">Alterar</button></form></div>` : '';
   const movForm = (u && (u.admin || eRel || ePart)) ? html`<div class="cd"><h2>${u.admin ? 'Lançar movimentação (administração)' : eRel ? 'Lançar movimentação' : 'Peticionar'}</h2>${u.admin || eRel ? html`<p><a class="btn" href="/processo/${p.numero}/despacho">Redigir despacho no editor formatado (padrão STF)</a> <a class="bs" href="/processo/${p.numero}/comunicacao/oficio">Expedir ofício eletrônico</a> <a class="bs" href="/processo/${p.numero}/comunicacao/mandado">Expedir mandado de intimação</a></p><p class="nt">Ou lance uma movimentação simples, abaixo.</p>` : ''}<form method="post" action="/processo/${p.numero}/movimentar"><div class="bx">${u.admin ? html`<label>Atuar como autoridade ou advogado cadastrado<select name="ator"><option value="">– informar nome e função abaixo –</option>${atores.map(x => html`<option value="${x.id}">${rotPerfil(x)}</option>`)}</select></label><label>Ou atuar como (nome; vazio = SISTEMA PJe)<input name="responsavel"></label><label>Função de quem atua (ex.: Procurador-Geral da República)<input name="funcao" list="funcoes"></label><datalist id="funcoes">${FUNCOES.map(x => html`<option value="${x}"></option>`)}</datalist>` : ''}${eRel && !u.admin ? html`<label>Tipo<select name="titulo_sel">${TITULOS_MIN.map(x => html`<option>${x}</option>`)}</select></label>` : ''}<label>${eRel && !u.admin ? 'Título (se “Outro”)' : 'Título da movimentação'}<input name="titulo_livre"></label>${u.admin ? html`<label>Descrição curta<input name="descricao"></label>` : ''}</div>${rte('conteudo', 'Conteúdo')}${links}<button class="btn">Lançar</button></form></div>` : '';
   const adm = u && u.admin ? await painelAdminProcesso(db, p, partes) : '';
+  const exclProc = u && u.admin ? html`<details class="cd mm"><summary>Excluir o processo inteiro (administração)</summary><form method="post" action="/processo/${p.numero}/excluir-processo" style="margin-top:12px" data-confirma="Excluir DEFINITIVAMENTE ${p.classe} ${NUM(p.numero)}, com todas as movimentações, anexos, pauta, votos e o post do Discord? Não dá para desfazer."><p class="nt"><b>Não dá para desfazer.</b> Apaga o processo, as partes, todas as movimentações, os documentos e anexos, as habilitações, a pauta e os votos dele, e <b>apaga também o post do processo no fórum do Discord</b>. Fica só o registro no log de auditoria.</p><label>Para confirmar, digite <b>EXCLUIR</b><input name="confirma" autocomplete="off" required placeholder="EXCLUIR"></label> <button class="bl">Excluir ${p.classe} ${NUM(p.numero)} para sempre</button></form></details>` : '';
   let sv = '', pp = '';
   try { const r = await painelPauta(db, u, p); lib0 = r.lib; pp = r.html; } catch { pp = ''; }
   try { const pa = await pautaDoProcesso(db, p.id); if (pa.length) sv = html`<div class="cd"><h2>Sessões virtuais</h2>${pa.map(x => html`<p style="margin:0 0 6px"><a href="/sessoes/${x.sid}/item/${x.id}">Sessão Virtual ${x.numero}/${x.ano}</a> – ${x.status === 'julgado' ? 'julgado' : x.status === 'em_julgamento' ? (x.sstatus === 'aberta' ? 'em votação' : x.sstatus === 'agendada' ? 'em pauta' : 'encerrada') : x.status}</p>`)}</div>`; } catch { sv = ''; }
-  return pagina(c, titulo, 'Processo', html`${topo(partesHtml)}<div class="cd"><div class="cdh"><h2>Andamentos</h2>${menuExportar(p)}</div><div class="sc"><table><tr><th>Seq.</th><th>Data/hora</th><th>Movimentação</th><th>Responsável</th>${eAdm ? raw('<th>Ações</th>') : ''}</tr>${linhas}</table></div></div>${pp}${sv}${movForm}${sig}${adm}`, 200, OPC);
+  return pagina(c, titulo, 'Processo', html`${topo(partesHtml)}<div class="cd"><div class="cdh"><h2>Andamentos</h2>${menuExportar(p)}</div><div class="sc"><table><tr><th>Seq.</th><th>Data/hora</th><th>Movimentação</th><th>Responsável</th>${eAdm ? raw('<th>Ações</th>') : ''}</tr>${linhas}</table></div></div>${pp}${sv}${movForm}${sig}${adm}${exclProc}`, 200, OPC);
 });
 async function painelAdminProcesso(db, p, partes) {
   const mins = (await db.prepare("SELECT * FROM ministros WHERE status!='vago' ORDER BY nome").all()).results;
@@ -592,7 +593,7 @@ app.post('/protocolar', async c => {
 
 // ---------- Administração ----------
 const adm = async (c, next) => { const u = c.get('u'); if (u && u.admin) return next(); if (u && u.teste) return falha(c, 'Saia do modo de teste (botão no menu lateral) para acessar a administração.'); if (u && u.ehAdmin) return falha(c, 'Entre no modo administrativo pelo botão “Acesso administrativo” do menu lateral.'); return c.text('Acesso restrito à administração.', 403); };
-app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/andamento/:id/nome', adm); app.use('/processo/:n/andamento/:id/discord', adm);
+app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/excluir-processo', adm); app.use('/processo/:n/andamento/:id/nome', adm); app.use('/processo/:n/andamento/:id/discord', adm);
 // ---------- Modo de teste: o administrador vê o site como advogado ou ministro ----------
 const ADV_TESTE = 'teste-advogado';
 app.get('/admin/teste', async c => {
@@ -871,6 +872,38 @@ app.post('/processo/:n/andamento/:id/excluir', async c => {
   ]);
   await log(c, 'excluiu movimentação', `${a.classe} ${NUM(a.numero)}: mov. ${a.seq} (${a.titulo})`);
   return volta(c, '/processo/' + n, `Movimentação ${a.seq} excluída.`);
+});
+// Excluir o processo inteiro (administração): apaga tudo o que é dele, inclusive o post do fórum no Discord
+app.post('/processo/:n/excluir-processo', async c => {
+  const db = c.env.DB, n = parseInt(c.req.param('n'), 10), b = await c.req.parseBody();
+  const p = await db.prepare('SELECT id, numero, classe FROM processos WHERE numero=?').bind(n).first();
+  if (!p) return falha(c, 'Processo não encontrado.');
+  if (String(b.confirma || '').trim().toUpperCase() !== 'EXCLUIR') return falha(c, 'Para excluir o processo, digite EXCLUIR no campo de confirmação.');
+  await Promise.all([garanteArquivos(db), garanteSessoes(db), garanteDocs(db), garanteBot(db)]);
+  const dp = c.get('u')?.teste ? { apagou: false, txt: 'modo de teste: o Discord não é tocado' } : await apagaPostDiscord(c.env, db, p.id);   // primeiro o post no Discord (se falhar, o processo é apagado mesmo assim e o aviso diz o que fazer)
+  const cont = await db.prepare('SELECT (SELECT COUNT(*) FROM andamentos WHERE processo_id=?) AS mov, (SELECT COUNT(*) FROM anexos WHERE andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?)) AS anx').bind(p.id, p.id).first();
+  const meus = "SELECT CAST(substr(url,9) AS INTEGER) FROM anexos WHERE url LIKE 'arquivo:%' AND andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?)";
+  const votos = 'SELECT arquivo_id FROM voto_anexos WHERE pauta_id IN (SELECT id FROM pauta WHERE processo_id=?)';
+  await db.batch([
+    db.prepare(`DELETE FROM arquivo_partes WHERE arquivo_id IN (${meus}) OR arquivo_id IN (${votos})`).bind(p.id, p.id),
+    db.prepare(`DELETE FROM arquivos WHERE id IN (${meus}) OR id IN (${votos})`).bind(p.id, p.id),
+    db.prepare('DELETE FROM voto_anexos WHERE pauta_id IN (SELECT id FROM pauta WHERE processo_id=?)').bind(p.id),
+    db.prepare('DELETE FROM votos WHERE pauta_id IN (SELECT id FROM pauta WHERE processo_id=?)').bind(p.id),
+    db.prepare('DELETE FROM pauta WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM liberacoes WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM documentos WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM rascunhos WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM anexos WHERE andamento_id IN (SELECT id FROM andamentos WHERE processo_id=?)').bind(p.id),
+    db.prepare('DELETE FROM andamentos WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM partes WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM habilitacoes WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM fila_dm WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM discord_posts WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM discord_threads WHERE processo_id=?').bind(p.id),
+    db.prepare('DELETE FROM processos WHERE id=?').bind(p.id),
+  ]);
+  await log(c, 'excluiu processo', `${p.classe} ${NUM(p.numero)}: ${cont.mov} movimentação(ões), ${cont.anx} anexo(s). Post do Discord: ${dp.txt}`);
+  return volta(c, '/', `${p.classe} ${NUM(p.numero)} excluído com todas as movimentações.${dp.aviso ? ' ' + dp.aviso : dp.apagou ? ' O post do Discord também foi apagado.' : ''}`);
 });
 app.post('/processo/:n/andamento/:id/nome', async c => {
   // Correção de grafia do nome da movimentação: não cria movimentação, não muda data, ordem nem notificações. Fica só no log interno.
