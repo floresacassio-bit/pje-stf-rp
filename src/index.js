@@ -7,6 +7,7 @@ import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { registraComunicacoes } from './comunicacoes.js';
 import { registraExportar, menuExportar } from './exportar.js';
 import { botDepois, garanteBot, cardDm, registraBot, entregaFila } from './bot.js';
+import { pubDepois, publica, registraPub, pubDoProcesso, celulaDiscord } from './publica.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
 import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, ehPGR, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
 
@@ -144,6 +145,7 @@ const meusProcessos = async (db, u) => {
 
 // ---------- Sessão, proteção e cabeçalhos ----------
 app.use('*', botDepois);
+app.use('*', pubDepois);
 app.use('*', async (c, next) => {
   const url = new URL(c.req.url);
   if (c.req.method === 'POST') { const o = c.req.header('origin'); if (!o || new URL(o).host !== url.host) return c.text('Requisição recusada.', 403); }
@@ -381,12 +383,13 @@ app.get('/processo/:n', async c => {
   const advHtml = advNomes.length ? advNomes.map((t, i) => html`<span class="nw">${t}</span>${i < advNomes.length - 1 ? ' / ' : ''}`) : '–';
   const partesHtml = html`<div class="gr pt" style="margin-top:12px;font-size:13px">${rot.a ? html`<div><small>${rot.a.toUpperCase()}</small><br><b>${lista('autor')}</b></div>` : ''}${rot.p ? html`<div><small>${rot.p.toUpperCase()}</small><br><b>${lista('requerido')}</b></div>` : ''}<div><small>ADV.(A/S)</small><br><b>${advHtml}</b></div></div>`;
   const eAdm = !!(u && u.admin), vazio = raw('<td></td>');
+  const pubMap = eAdm ? await pubDoProcesso(db, p.id) : new Map();
   const linhas = ands.map((a, i) => {
     const ax = anx.filter(x => x.andamento_id === a.id);
     // Movimentação de ministro com arquivo (feita fora do editor do site, ex.: acórdão em PDF): aparece como o despacho, com botão que leva o nome da movimentação, e não como "Ver anexo(s)" de parte
     const comoDoc = ax.length > 0 && !docs.has(a.id) && /\|(Ministro|Ministra|Relator|Relatora|Presidente do STF)$/.test(a.responsavel || '');
     const botoes = comoDoc ? html`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${ax.map((x, j) => html`<a class="bs bdoc" href="${/^arquivo:\d+$/.test(x.url) ? '/arquivo/' + x.url.slice(8) : x.url}" target="_blank" rel="noopener${/^arquivo:/.test(x.url) ? '' : ' noreferrer'}"${/^arquivo:/.test(x.url) ? raw(' data-arq') : ''}>${ico('arq')}<span>${nomeDoc(a.titulo)}${j ? ' (anexo ' + (j + 1) + ')' : ''}</span></a>`)}</div>` : '';
-    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${a.seq}</td><td>${quandoRp(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${docs.has(a.id) ? html`<div style="margin-top:6px"><a class="bs bdoc" href="/processo/${p.numero}/documento/${a.seq}">${ico('arq')}<span>${nomeDoc(a.titulo)}</span></a></div>` : a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}${comoDoc ? botoes : ax.length ? html`<div class="vanx-w"><button type="button" class="vanx" data-sub="${a.id}" aria-expanded="false">Ver anexo(s)</button></div>` : ''}</td><td>${respHtml(a.responsavel, p.relator)}</td>${eAdm ? html`<td class="ac"><details class="cn"><summary>Corrigir nome</summary><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/nome"><input name="titulo" value="${a.titulo}" maxlength="120" required aria-label="Novo nome da movimentação ${a.seq}"><button class="bs">Salvar</button></form></details><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${(comoDoc ? [] : ax).map((x, j) => html`<tr class="sub" data-m="${a.id}" hidden><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
+    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${a.seq}</td><td>${quandoRp(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${docs.has(a.id) ? html`<div style="margin-top:6px"><a class="bs bdoc" href="/processo/${p.numero}/documento/${a.seq}">${ico('arq')}<span>${nomeDoc(a.titulo)}</span></a></div>` : a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}${comoDoc ? botoes : ax.length ? html`<div class="vanx-w"><button type="button" class="vanx" data-sub="${a.id}" aria-expanded="false">Ver anexo(s)</button></div>` : ''}</td><td>${respHtml(a.responsavel, p.relator)}</td>${eAdm ? html`<td class="ac"><details class="cn"><summary>Corrigir nome</summary><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/nome"><input name="titulo" value="${a.titulo}" maxlength="120" required aria-label="Novo nome da movimentação ${a.seq}"><button class="bs">Salvar</button></form></details>${celulaDiscord(a, pubMap.get(a.id), p)}<form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${(comoDoc ? [] : ax).map((x, j) => html`<tr class="sub" data-m="${a.id}" hidden><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
   });
   // Ferramentas por perfil
   const eRel = u && u.ministro && (u.ministro.id === p.relator_id);
@@ -589,7 +592,7 @@ app.post('/protocolar', async c => {
 
 // ---------- Administração ----------
 const adm = async (c, next) => { const u = c.get('u'); if (u && u.admin) return next(); if (u && u.teste) return falha(c, 'Saia do modo de teste (botão no menu lateral) para acessar a administração.'); if (u && u.ehAdmin) return falha(c, 'Entre no modo administrativo pelo botão “Acesso administrativo” do menu lateral.'); return c.text('Acesso restrito à administração.', 403); };
-app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/andamento/:id/nome', adm);
+app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/andamento/:id/nome', adm); app.use('/processo/:n/andamento/:id/discord', adm);
 // ---------- Modo de teste: o administrador vê o site como advogado ou ministro ----------
 const ADV_TESTE = 'teste-advogado';
 app.get('/admin/teste', async c => {
@@ -894,7 +897,8 @@ registraSessoes(app, { falha, volta, txt, mov, log, podeVer, agora });
 registraDespacho(app, { volta, mov, log, podeVer });
 registraComunicacoes(app, { volta, mov, log });
 registraBot(app, { volta, log });
+registraPub(app, { volta, log, falha });
 registraExportar(app, { podeVer, etiquetas, perfilCom, rotulosDe, garanteArquivos });
 
 // fetch = o site; scheduled = rede de segurança do bot de DMs (cron de 1 em 1 minuto, ver wrangler.toml)
-export default { fetch: app.fetch, scheduled: (_ev, env, ctx) => ctx.waitUntil(entregaFila(env).catch(e => console.error('bot-dm', e && e.message))) };
+export default { fetch: app.fetch, scheduled: (_ev, env, ctx) => { ctx.waitUntil(entregaFila(env).catch(e => console.error('bot-dm', e && e.message))); ctx.waitUntil(publica(env).catch(e => console.error('discord-pub', e && e.message))); } };
