@@ -349,6 +349,20 @@ export const pubDepois = async (c, next) => {
   try { c.executionCtx.waitUntil(p); } catch { await p; }
 };
 
+// ---------- Apagar o post de um processo (ao excluir o processo) ----------
+// Devolve { apagou, txt, aviso }. Nunca lança: se o Discord recusar, o aviso diz o que fazer (precisa da permissão "Gerenciar posts" no fórum).
+export async function apagaPostDiscord(env, db, processoId) {
+  await garantePub(db);
+  const t = await db.prepare('SELECT thread_id FROM discord_threads WHERE processo_id=?').bind(processoId).first();
+  if (!t) return { apagou: false, txt: 'não havia post' };
+  if (!env.DISCORD_BOT_TOKEN) return { apagou: false, txt: `não apagado (sem token; post ${t.thread_id})`, aviso: 'Atenção: o post do Discord não foi apagado (o bot não está ligado). Apague-o à mão no fórum.' };
+  uso = { n: 0 };
+  let r; try { r = await discord(env, 'DELETE', '/channels/' + t.thread_id); } catch (e) { r = { s: 0, j: {} }; }
+  if (r.s === 200 || r.s === 204 || r.s === 404) return { apagou: true, txt: r.s === 404 ? 'já não existia no Discord' : 'apagado' };
+  const motivo = r.s === 403 ? 'o bot não tem a permissão "Gerenciar posts" no fórum' : `erro HTTP ${r.s}`;
+  return { apagou: false, txt: `NÃO apagado (${motivo}; post ${t.thread_id})`, aviso: `Atenção: o post do Discord não foi apagado (${motivo}). Apague-o à mão no fórum` + (r.s === 403 ? ' ou dê ao bot a permissão "Gerenciar posts" nele.' : '.') };
+}
+
 // ---------- Administração ----------
 export const pubDoProcesso = async (db, pid) => { await garantePub(db); return new Map((await db.prepare('SELECT * FROM discord_posts WHERE processo_id=?').bind(pid).all()).results.map(x => [x.andamento_id, x])); };
 // Controle mostrado na movimentação (só administração)
