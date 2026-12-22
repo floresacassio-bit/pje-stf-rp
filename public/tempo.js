@@ -9,6 +9,12 @@ export const INICIO = '2026-11-01';              // 1º dia de jogo (01/01/2002 
 export const ANO_INICIAL = 2002;
 export const PAUSAS = [['2026-11-08', '2026-11-29']]; // [primeiro, último] dia sem contagem (inclusive)
 export const RECESSOS = [['2026-12-20', '2027-01-02']]; // [primeiro, último] dia do recesso (inclusive); o RP fica parado
+// PAUSA MANUAL (servidor parado por tempo indeterminado): a data de RP fica congelada na data calculada para `de`.
+// Ao retomar, troque `ate` pelo instante em que o RP voltou (ex.: '2027-01-03T08:00:00-03:00'): o relógio continua DA data
+// congelada e todo o tempo real parado é descontado (a parte que já caía em PAUSAS/RECESSOS não é descontada duas vezes).
+// Sem pausa manual: PAUSA_MANUAL = null. Mesma regra do bot (arauto) — mantenha os dois iguais.
+export const PAUSA_MANUAL = { de: '2026-12-09T21:00:00-03:00', ate: null };
+const EX = PAUSA_MANUAL && { de: Date.parse(PAUSA_MANUAL.de), ate: PAUSA_MANUAL.ate ? Date.parse(PAUSA_MANUAL.ate) : Infinity };
 const DIAS_ANO = { 2002: 3, 2003: 3 };           // dias de jogo por ano; a partir de 2004: par = 4, ímpar = 3
 export const diasDoAno = a => DIAS_ANO[a] || (a % 2 === 0 ? 4 : 3);
 const bissexto = a => (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;
@@ -21,6 +27,15 @@ export const brasilia = ms => { const d = new Date(ms - 3 * 36e5); return { dia:
 
 const PARADAS = [...PAUSAS, ...RECESSOS].sort((x, y) => (x[0] < y[0] ? -1 : 1)); // dias em que o contador de dias de jogo não anda
 const diaStr = n => new Date(n * 864e5).toISOString().slice(0, 10);
+
+// Minutos de tempo real parado pela pausa manual até o instante ms, fora dos dias que já não contavam (PARADAS)
+const descontoMin = ms => {
+  if (!EX || !Number.isFinite(EX.de) || !(ms > EX.de)) return 0;
+  const fim = Math.min(ms, EX.ate), BRT = 3 * 36e5;
+  let t = fim - EX.de;
+  for (const [a, b] of PARADAS) { const o = Math.min(fim, (dia0(b) + 1) * 864e5 + BRT) - Math.max(EX.de, dia0(a) * 864e5 + BRT); if (o > 0) t -= o; }
+  return Math.floor(t / 6e4);
+};
 
 // Recesso em vigor num dia ("aaaa-mm-dd"): { de, ate (último dia), retoma (1º dia de jogo depois dele) } ou null
 export const recessoDoDia = dia => {
@@ -43,17 +58,22 @@ export const diaDeJogo = dia => {
 // Data de RP de um instante (ms). Devolve null durante pausas ou antes do início.
 export const dataRP = ms => {
   if (!Number.isFinite(ms)) return null;
+  if (EX && Number.isFinite(EX.de) && ms >= EX.de && ms < EX.ate) {   // pausa manual: congelado na data de `de`
+    const c = brasilia(EX.de), base = calcula(c.dia, c.h, c.m);
+    return base && { ...base, recesso: true, pausa: true, retoma: EX.ate === Infinity ? null : brasilia(EX.ate).dia };
+  }
   const { dia, h, m } = brasilia(ms), rec = recessoDoDia(dia);
   if (rec) {   // recesso: a data de RP fica no último instante (23:30) do dia anterior ao recesso; h e m seguem o relógio real
-    const base = calcula(diaStr(dia0(rec.de) - 1), 23, 30);
+    const base = calcula(diaStr(dia0(rec.de) - 1), 23, 30, descontoMin(dia0(rec.de) * 864e5 + 3 * 36e5 - 30 * 60e3));
     return base && { ...base, h, m, real: dia, recesso: true, retoma: rec.retoma };
   }
-  return calcula(dia, h, m);
+  return calcula(dia, h, m, descontoMin(ms));
 };
 
-const calcula = (dia, h, m) => {
-  const g = diaDeJogo(dia);
+const calcula = (dia, h, m, desc = 0) => {
+  let g = diaDeJogo(dia);
   if (g === null) return null;
+  if (desc) { const t = g * 1440 + h * 60 + m - desc; if (t < 0) return null; g = Math.floor(t / 1440); h = Math.floor((t % 1440) / 60); m = t % 60; }
   let ano = ANO_INICIAL, resto = g;
   while (resto >= diasDoAno(ano)) { resto -= diasDoAno(ano); ano++; }
   const n = diasDoAno(ano) * 48, k = resto * 48 + h * 2 + (m >= 30 ? 1 : 0);
@@ -66,7 +86,7 @@ const calcula = (dia, h, m) => {
 export const fmtRP = r => r ? p2(r.dia) + '/' + p2(r.mes) + '/' + r.ano : '';
 const dBR = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
 // Texto do relógio do cabeçalho: a data de RP (com "recesso" quando o tempo está parado por isso)
-export const rotuloRP = r => r ? fmtRP(r) + (r.recesso ? ' · recesso' : '') : 'tempo parado';
-export const avisoRecesso = r => r && r.recesso ? 'Recesso — tempo do RP parado até ' + dBR(r.retoma) : '';
+export const rotuloRP = r => r ? fmtRP(r) + (r.pausa ? ' · pausado' : r.recesso ? ' · recesso' : '') : 'tempo parado';
+export const avisoRecesso = r => r && r.pausa ? 'Servidor em recesso — tempo do RP parado por tempo indeterminado' + (r.retoma ? ' (previsão de retorno: ' + dBR(r.retoma) + ')' : '') : r && r.recesso ? 'Recesso — tempo do RP parado até ' + dBR(r.retoma) : '';
 const NOMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 export const extensoRP = r => r ? r.dia + (r.dia === 1 ? 'º' : '') + ' de ' + NOMES[r.mes - 1] + ' de ' + r.ano : '';
