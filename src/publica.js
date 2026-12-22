@@ -3,9 +3,11 @@ import { pagina, ico, NUM, MIN } from './layout.js';
 import { discord, cfgGet, cfgSet, temDiscord } from './bot.js';
 
 // ---------- Publicação automática no Discord (canal do PJe) ----------
-// O site posta, pelo bot (DISCORD_BOT_TOKEN), no canal indicado em DISCORD_CANAL_PJE (wrangler.toml) o que acontece nos processos:
-//   1) AUTUAÇÃO ........ processo novo. Se NÃO for público: só uma linha neutra, sem número, classe nem partes.
-//                        Quando o sigilo é levantado, o bot EDITA essa mesma mensagem e ela passa a mostrar os dados.
+// O site posta, pelo bot (DISCORD_BOT_TOKEN), no FÓRUM indicado em DISCORD_CANAL_PJE (wrangler.toml) o que acontece nos processos.
+// Cada processo vira um POST (tópico) do fórum, criado na autuação; tudo o que acontece depois é postado dentro dele.
+// O ID do tópico fica em discord_threads. (Em fórum não se manda mensagem solta no canal: só dentro de um post.)
+//   1) AUTUAÇÃO ........ cria o post do processo. Se NÃO for público: título "Processo sigiloso" e uma linha neutra, sem número,
+//                        classe nem partes. Quando o sigilo é levantado, o bot RENOMEIA o post e EDITA a mensagem inicial com os dados.
 //   2) DISTRIBUIÇÃO .... "Relator(a): MIN. X" (com menção se o ministro tem Discord vinculado). Em processo não público fica
 //                        segurada e sai quando o sigilo for levantado.
 //   3) ATOS ............ despacho, decisão, acórdão, trânsito em julgado, baixa… (ver TIPO_ATO): classe, número, tipo, ementa curta e link.
@@ -25,6 +27,7 @@ let pronto;
 export const garantePub = db => pronto ||= db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS discord_posts(id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, processo_id INTEGER NOT NULL, andamento_id INTEGER NOT NULL DEFAULT 0, estado TEXT NOT NULL DEFAULT 'pend', motivo TEXT, publico INTEGER NOT NULL DEFAULT 1, dados TEXT, canal TEXT, message_id TEXT, criado TEXT NOT NULL, proximo TEXT NOT NULL, tentativas INTEGER NOT NULL DEFAULT 0, enviado TEXT, erro TEXT, UNIQUE(tipo, processo_id, andamento_id))"),
   db.prepare('CREATE INDEX IF NOT EXISTS ix_dp_estado ON discord_posts(estado, proximo)'),
+  db.prepare('CREATE TABLE IF NOT EXISTS discord_threads(processo_id INTEGER PRIMARY KEY, thread_id TEXT NOT NULL, forum TEXT NOT NULL, publico INTEGER NOT NULL DEFAULT 1, criado TEXT NOT NULL)'),
 ]).catch(e => { pronto = null; throw e; });
 
 const limpa = s => String(s || '').replace(/[*_~`|>\\[\]]/g, '').replace(/\s+/g, ' ').trim();
@@ -36,6 +39,9 @@ const capital = t => { const x = String(t || '').toLowerCase(); return x.charAt(
 export const canalDe = async (db, env, tipo) => (await cfgGet(db, 'discord_canal_' + tipo)) || (env.DISCORD_CANAL_PJE ? String(env.DISCORD_CANAL_PJE) : null);
 
 // ---------- Mensagens ----------
+const nomeTopico = it => it.publico ? corta(`${it.classe} ${NUM(it.numero)} — ${limpa(it.assunto)}`, 100) : '🔒 Processo sigiloso';
+const autorDe = async (db, pid) => (await db.prepare("SELECT GROUP_CONCAT(nome, '; ') AS n FROM partes WHERE processo_id=? AND polo='autor'").bind(pid).first())?.n || '';
+
 export function corpo(it, site) {
   const proc = `${it.classe} ${NUM(it.numero)}`, url = site ? `${site}/processo/${it.numero}` : undefined, assunto = corta(limpa(it.assunto), 200);
   if (it.tipo === 'autuacao') {
@@ -89,17 +95,28 @@ export async function enfileiraPub(db, env) {
   return n;
 }
 
-// ---------- 2) Sigilo mudou: edita a autuação e libera a distribuição ----------
+// ---------- 2) Sigilo mudou: renomeia o post, edita a mensagem inicial e libera a distribuição ----------
 async function sincroniza(db, env, site) {
   await db.prepare("UPDATE discord_posts SET estado='pend', proximo=?, criado=?, motivo=NULL WHERE tipo='distribuicao' AND estado='segurado' AND motivo='sigilo' AND processo_id IN (SELECT id FROM processos WHERE sigilo='publico')").bind(agoraIso(), agoraIso()).run();
-  const rows = (await db.prepare("SELECT d.id, d.canal, d.message_id, p.classe, p.numero, p.assunto, p.id AS pid, (p.sigilo='publico') AS pub FROM discord_posts d JOIN processos p ON p.id=d.processo_id WHERE d.tipo='autuacao' AND d.estado='ok' AND d.message_id IS NOT NULL AND d.canal IS NOT NULL AND d.publico <> (p.sigilo='publico') LIMIT 5").all()).results;
+  const rows = (await db.prepare("SELECT t.processo_id, t.thread_id, p.classe, p.numero, p.assunto, (p.sigilo='publico') AS pub FROM discord_threads t JOIN processos p ON p.id=t.processo_id WHERE t.publico <> (p.sigilo='publico') LIMIT 5").all()).results;
   for (const d of rows) {
-    const autor = (await db.prepare("SELECT GROUP_CONCAT(nome, '; ') AS n FROM partes WHERE processo_id=? AND polo='autor'").bind(d.pid).first())?.n || '';
-    const r = await chama(env, 'PATCH', `/channels/${d.canal}/messages/${d.message_id}`, corpo({ tipo: 'autuacao', classe: d.classe, numero: d.numero, assunto: d.assunto, autor, publico: !!d.pub }, site));
-    if (r.ok) { await db.prepare('UPDATE discord_posts SET publico=?, erro=NULL WHERE id=?').bind(d.pub ? 1 : 0, d.id).run(); await auditoria(db, 'editou publicação no Discord', `${d.classe} ${NUM(d.numero)}: autuação ${d.pub ? 'passou a mostrar os dados (sigilo levantado)' : 'voltou ao aviso neutro (processo deixou de ser público)'}`); }
-    else if (r.falhou) await db.prepare('UPDATE discord_posts SET erro=?, publico=? WHERE id=?').bind('Não foi possível editar a mensagem: ' + r.erro, d.pub ? 1 : 0, d.id).run();
+    const it = { tipo: 'autuacao', classe: d.classe, numero: d.numero, assunto: d.assunto, autor: d.pub ? await autorDe(db, d.processo_id) : '', publico: !!d.pub };
+    let r = await chama(env, 'PATCH', `/channels/${d.thread_id}`, { name: nomeTopico(it), archived: false });   // desarquiva, se preciso
+    if (r.ok) r = await chama(env, 'PATCH', `/channels/${d.thread_id}/messages/${d.thread_id}`, corpo(it, site));   // a mensagem inicial tem o mesmo ID do post
+    if (r.ok) { await db.prepare('UPDATE discord_threads SET publico=? WHERE processo_id=?').bind(d.pub ? 1 : 0, d.processo_id).run(); await auditoria(db, 'editou publicação no Discord', `${d.classe} ${NUM(d.numero)}: post ${d.pub ? 'passou a mostrar os dados (sigilo levantado)' : 'voltou ao aviso neutro (processo deixou de ser público)'}`); }
+    else if (r.falhou) { await db.prepare('UPDATE discord_threads SET publico=? WHERE processo_id=?').bind(d.pub ? 1 : 0, d.processo_id).run(); await auditoria(db, 'falha ao editar publicação no Discord', `${d.classe} ${NUM(d.numero)}: ${r.erro}`); }
     else if (r.parar || r.limite) break;
   }
+}
+
+// Post (tópico) do processo no fórum: acha o que já existe ou cria, com a mensagem inicial de autuação (neutra se não for público)
+async function garanteThread(db, env, it, pub, forum, site) {
+  const t = await db.prepare('SELECT thread_id FROM discord_threads WHERE processo_id=?').bind(it.processo_id).first();
+  if (t) return { ok: true, id: t.thread_id, existia: true };
+  const ini = { tipo: 'autuacao', classe: it.classe, numero: it.numero, assunto: it.assunto, autor: pub ? await autorDe(db, it.processo_id) : '', publico: pub };
+  const r = await chama(env, 'POST', `/channels/${forum}/threads`, { name: nomeTopico(ini), auto_archive_duration: 10080, message: corpo(ini, site) });
+  if (r.ok) await db.prepare('INSERT OR REPLACE INTO discord_threads(processo_id,thread_id,forum,publico,criado) VALUES(?,?,?,?,?)').bind(it.processo_id, r.id, forum, pub ? 1 : 0, agoraIso()).run();
+  return r;
 }
 
 // ---------- 3) Envia a fila ----------
@@ -122,13 +139,14 @@ export async function publica(env, site) {
     if (it.tipo !== 'autuacao' && !pub) { await marca(it.tipo === 'distribuicao' ? 'segurado' : 'ignorado', 'sigilo'); continue; }      // sigilo mudou depois de entrar na fila
     const canal = await canalDe(db, env, it.tipo);
     if (!canal) { await db.prepare("UPDATE discord_posts SET estado='falhou', erro='Canal não configurado' WHERE id=?").bind(it.id).run(); continue; }
-    const autor = it.tipo === 'autuacao' && pub ? (await db.prepare("SELECT GROUP_CONCAT(nome, '; ') AS n FROM partes WHERE processo_id=? AND polo='autor'").bind(it.processo_id).first())?.n || '' : '';
     let dados = null; try { dados = it.dados ? JSON.parse(it.dados) : null; } catch { /* sem dados */ }
-    const r = await chama(env, 'POST', `/channels/${canal}/messages`, corpo({ ...it, dados, autor, publico: pub }, site));
+    let r = await garanteThread(db, env, it, pub, canal, site), thread = r.id;
+    if (r.ok && it.tipo !== 'autuacao') r = await chama(env, 'POST', `/channels/${thread}/messages`, corpo({ ...it, dados, publico: pub }, site));
+    else if (r.ok) r = { ok: true, id: thread };   // autuação: criar o post já é a publicação (a mensagem inicial tem o ID do post)
     if (r.ok) {
       enviados++;
-      await db.prepare("UPDATE discord_posts SET estado='ok', canal=?, message_id=?, publico=?, enviado=?, erro=NULL WHERE id=?").bind(canal, r.id || null, pub ? 1 : 0, agoraIso(), it.id).run();
-      await auditoria(db, 'publicou no Discord', `${it.classe} ${NUM(it.numero)}: ${it.tipo === 'autuacao' ? 'autuação' : it.tipo === 'distribuicao' ? 'distribuição' : it.titulo}${it.tipo === 'autuacao' && !pub ? ' (aviso neutro: processo não público)' : ''}`);
+      await db.prepare("UPDATE discord_posts SET estado='ok', canal=?, message_id=?, publico=?, enviado=?, erro=NULL WHERE id=?").bind(thread, r.id || null, pub ? 1 : 0, agoraIso(), it.id).run();
+      await auditoria(db, 'publicou no Discord', `${it.classe} ${NUM(it.numero)}: ${it.tipo === 'autuacao' ? 'autuação (post do processo)' : it.tipo === 'distribuicao' ? 'distribuição' : it.titulo}${it.tipo === 'autuacao' && !pub ? ' (aviso neutro: processo não público)' : ''}`);
     } else if (r.falhou) await db.prepare("UPDATE discord_posts SET estado='falhou', erro=? WHERE id=?").bind(r.erro, it.id).run();
     else if (r.parar) { await db.prepare('UPDATE discord_posts SET proximo=?, erro=? WHERE id=?').bind(new Date(Date.now() + 600e3).toISOString(), r.erro, it.id).run(); await cfgSet(db, 'bot_erro', r.erro).run(); break; }
     else {
@@ -196,10 +214,10 @@ export function registraPub(app, { volta, log, falha }) {
     const tipoTxt = { autuacao: 'Autuação', distribuicao: 'Distribuição', ato: 'Ato' }, estTxt = { pend: 'Na fila', ok: 'Publicado', falhou: 'Falhou', segurado: 'Segurado', ignorado: 'Não publicado' };
     const ligado = env.DISCORD_BOT_TOKEN && canal;
     return pagina(c, 'Publicações no Discord', 'Publicações no Discord', html`<div class="cd"><h2>Situação</h2>
-<p>${ligado ? html`<b>Ligado.</b> Canal: <code>${canal}</code>.` : html`<b>Desligado.</b> ${env.DISCORD_BOT_TOKEN ? html`Falta a variável <code>DISCORD_CANAL_PJE</code> (ID do canal).` : html`Falta o segredo <code>DISCORD_BOT_TOKEN</code>.`}`}</p>
+<p>${ligado ? html`<b>Ligado.</b> Fórum: <code>${canal}</code>.` : html`<b>Desligado.</b> ${env.DISCORD_BOT_TOKEN ? html`Falta a variável <code>DISCORD_CANAL_PJE</code> (ID do fórum).` : html`Falta o segredo <code>DISCORD_BOT_TOKEN</code>.`}`}</p>
 <p>Fila: <b>${n.pend || 0}</b> aguardando · <b>${n.ok || 0}</b> publicadas · <b>${n.falhou || 0}</b> com falha · <b>${n.seg || 0}</b> seguradas · <b>${n.ign || 0}</b> não publicadas (sigilo ou movimentação excluída).</p>
-${ligado ? html`<form class="il" method="post" action="/admin/discord/teste"><button class="bs">Enviar mensagem de teste ao canal</button></form>` : ''}</div>
-<div class="cd"><h2>Como funciona</h2><p><b>Autuação</b>, <b>distribuição</b> e <b>atos</b> (despacho, decisão, acórdão, trânsito em julgado, baixa) saem sozinhos, <b>3 minutos depois</b> da movimentação. Nesse tempo você pode abrir o processo e clicar em <i>Não publicar no Discord</i> na movimentação (ou corrigir o nome). Processo que não é público mostra só a linha <i>“Novo processo sigiloso autuado”</i>; quando o sigilo é levantado, essa mensagem é editada e mostra os dados. O texto completo nunca vai para o Discord.</p></div>
+${ligado ? html`<form class="il" method="post" action="/admin/discord/teste"><button class="bs">Testar o fórum</button></form>` : ''}</div>
+<div class="cd"><h2>Como funciona</h2><p>Cada processo vira um <b>post no fórum</b>, criado na <b>autuação</b>; a <b>distribuição</b> e os <b>atos</b> (despacho, decisão, acórdão, trânsito em julgado, baixa) entram dentro dele, sozinhos, <b>3 minutos depois</b> da movimentação. Nesse tempo você pode abrir o processo e clicar em <i>Não publicar no Discord</i> na movimentação (ou corrigir o nome). Processo que não é público vira o post <i>“Processo sigiloso”</i>, sem dados; quando o sigilo é levantado, o post é renomeado e a mensagem inicial mostra os dados. O texto completo nunca vai para o Discord.</p></div>
 <div class="cd"><h2>Últimas publicações</h2>${ult.length ? html`<div class="sc"><table><tr><th>Quando</th><th>Processo</th><th>Tipo</th><th>Situação</th></tr>${ult.map((x, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${x.criado.slice(0, 16).replace('T', ' ')}</td><td>${x.classe} ${NUM(x.numero)}</td><td>${tipoTxt[x.tipo] || x.tipo}${x.publico ? '' : ' (neutra)'}</td><td>${estTxt[x.estado] || x.estado}${x.motivo ? ' (' + x.motivo + ')' : ''}${x.erro ? html`<br><small>${x.erro}</small>` : ''}</td></tr>`)}</table></div>` : html`<p>Nada publicado ainda.</p>`}</div>`);
   });
 
@@ -207,8 +225,11 @@ ${ligado ? html`<form class="il" method="post" action="/admin/discord/teste"><bu
     const db = c.env.DB, env = c.env; await garantePub(db);
     const canal = await canalDe(db, env, 'ato');
     if (!env.DISCORD_BOT_TOKEN || !canal) return volta(c, '/admin/discord', null, 'Falta o DISCORD_BOT_TOKEN ou a variável DISCORD_CANAL_PJE.');
-    const r = await chama(env, 'POST', `/channels/${canal}/messages`, { embeds: [{ title: '🧪 Mensagem de teste', description: 'O PJe-STF RP consegue publicar neste canal.', color: 0x546e7a, footer: { text: 'PJe-STF RP' } }], allowed_mentions: { parse: [] } });
-    if (r.ok) { await log(c, 'testou a publicação no Discord', 'Mensagem de teste enviada ao canal'); return volta(c, '/admin/discord', 'Mensagem de teste enviada ao canal.'); }
-    return volta(c, '/admin/discord', null, 'Não foi possível enviar: ' + (r.erro || 'erro desconhecido'));
+    const g = await discord(env, 'GET', '/channels/' + encodeURIComponent(canal));
+    if (g.s !== 200) return volta(c, '/admin/discord', null, `O Discord não deixou o bot ver o canal ${canal} (HTTP ${g.s}). Confira o ID e se o cargo do bot tem "Ver canal" nele.`);
+    if (g.j.type !== 15) return volta(c, '/admin/discord', null, `O canal ${canal} (${g.j.name || '?'}) não é um fórum (tipo ${g.j.type}). Use o ID de um canal do tipo fórum.`);
+    const r = await chama(env, 'POST', `/channels/${canal}/threads`, { name: '🧪 Teste de publicação (pode apagar)', auto_archive_duration: 60, message: { embeds: [{ title: '🧪 Mensagem de teste', description: 'O PJe-STF RP consegue publicar neste fórum. Pode apagar este post.', color: 0x546e7a, footer: { text: 'PJe-STF RP' } }], allowed_mentions: { parse: [] } } });
+    if (r.ok) { await log(c, 'testou a publicação no Discord', 'Post de teste criado no fórum'); return volta(c, '/admin/discord', `Funcionou: o fórum "${g.j.name}" recebeu um post de teste. Pode apagá-lo.`); }
+    return volta(c, '/admin/discord', null, 'Não foi possível criar o post: ' + (r.erro || 'erro desconhecido'));
   });
 }
