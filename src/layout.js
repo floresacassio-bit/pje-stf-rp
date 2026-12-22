@@ -129,6 +129,7 @@ const ICONES = {
   menu: '<path d="M3 12h18M3 6h18M3 18h18"/>',
   lado: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   sessao: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7.5 10.5l3 3 6-6"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   relogio: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
 };
 // Trilha de navegação do alto da página: casinha + "Início", etapas como links em pílula e a página atual em destaque.
@@ -151,7 +152,7 @@ const ICONES_TIPO = {
 };
 // Cada etapa da trilha leva o ícone da sua página (os mesmos do menu lateral); processo (ex.: ADPF 01) = papel; documentos = ícone do tipo
 const TIPO_ICONE = [[/^[A-Za-zÀ-ú]{1,8}\s+\d[\d.\-/]*$/, 'documento'], [/extin/i, 'extincao'], [/liminar/i, 'liminar'], [/\bata\b/i, 'ata'], [/monocr|decis/i, 'decisao'], [/despacho/i, 'despacho'], [/of[ií]cio/i, 'oficio'], [/mandado/i, 'mandado'], [/voto/i, 'voto'], [/relat[óo]rio/i, 'relatorio'],
-  [/notifica/i, 'sino'], [/consulta|pesquisa/i, 'busca'], [/sess(ão|ões)/i, 'sessao'], [/sorteio/i, 'raio'], [/processos/i, 'pasta'], [/nova a[cç]ão|protocolar/i, 'nova'], [/painel|administra/i, 'painel'], [/log de|auditoria/i, 'lista'], [/backup/i, 'baixar'], [/ministros|advogados/i, 'usuarios'], [/cadastro/i, 'usuario'], [/acesso|autoridades|aviso|teste/i, 'escudo'], [/^processo$|documento|arquivo/i, 'documento']];
+  [/publica[cç][õo]es no discord/i, 'chat'], [/notifica/i, 'sino'], [/consulta|pesquisa/i, 'busca'], [/sess(ão|ões)/i, 'sessao'], [/sorteio/i, 'raio'], [/processos/i, 'pasta'], [/nova a[cç]ão|protocolar/i, 'nova'], [/painel|administra/i, 'painel'], [/log de|auditoria/i, 'lista'], [/backup/i, 'baixar'], [/ministros|advogados/i, 'usuarios'], [/cadastro/i, 'usuario'], [/acesso|autoridades|aviso|teste/i, 'escudo'], [/^processo$|documento|arquivo/i, 'documento']];
 const ICONES_TODOS = { ...ICONES, ...ICONES_TIPO };
 const iconeTipo = (t, padrao = '') => { const txt = String(t).replace(/<[^>]+>/g, '').replace(/&[#\w]+;/g, ' ').trim(); const m = TIPO_ICONE.find(([re]) => re.test(txt)); const k = m ? m[1] : padrao; return k && ICONES_TODOS[k] ? html`<svg class="ti" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(ICONES_TODOS[k])}</svg>` : ''; };
 // Etapa do meio (link): ícone da página antes do texto, com iniciais maiúsculas
@@ -176,7 +177,7 @@ export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministr
 function itensMenu(u) {
   if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (u.admin) return [
-    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
+    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Publicações no Discord', i: 'chat', h: '/admin/discord' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
     { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' },
     { g: 'Sistema' }, { t: 'Log de auditoria', i: 'lista', h: '/admin/log' }, { t: 'Exportar backup', i: 'baixar', h: '/admin/backup' },
   ];
