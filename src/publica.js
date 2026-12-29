@@ -12,7 +12,8 @@ import { ehCom, estadoComOk, docComHtml } from './comdoc.js';
 //                        classe nem partes. Quando o sigilo é levantado, o bot RENOMEIA o post e EDITA a mensagem inicial com os dados.
 //   2) DISTRIBUIÇÃO .... "Relator(a): MIN. X" (com menção se o ministro tem Discord vinculado). Em processo não público fica
 //                        segurada e sai quando o sigilo for levantado.
-//   3) PETIÇÃO INICIAL e ATOS (despacho, decisão, acórdão, trânsito em julgado, baixa…, ver TIPO_ATO): a ÍNTEGRA — o texto completo
+//   3) PETIÇÃO INICIAL, ATOS (despacho, decisão, acórdão, trânsito em julgado, baixa…, ver TIPO_ATO) e TODAS AS DEMAIS MOVIMENTAÇÕES
+//                        (manifestações, petições juntadas, conclusos, habilitação…): a ÍNTEGRA — o texto completo
 //                        (em várias mensagens, se for longo) e os anexos como ARQUIVOS do Discord (PDF abre direto), sem link para o site.
 //                        Nada de processo não público.
 // Trava: cada movimentação só é publicada depois de ATRASO_MS (3 min). Nesse tempo a administração pode marcar
@@ -24,7 +25,7 @@ const ATRASO_MS = 3 * 60e3, MAX_TENT = 5, VALE_MS = 3 * 864e5, LOTE = 20;
 const agoraIso = () => new Date().toISOString();
 const DELIB = /^(DESPACHO|DECIS|EXTIN|AC[OÓ]RD|SENTEN|REFEREND|JULGADO|TR[ÂA]NSITO|BAIXA)/i;
 export const TIPO_ATO = DELIB;
-export const tipoDe = t => { t = String(t || ''); return /^TRIAGEM CONCLU/i.test(t) ? 'autuacao' : /^JUNTADA DE PETI[CÇ][AÃ]O INICIAL/i.test(t) ? 'peticao' : /^(DISTRIBU[IÍ]DO POR SORTEIO|REDISTRIBU[IÍ]DO)/i.test(t) ? 'distribuicao' : DELIB.test(t) ? 'ato' : null; };
+export const tipoDe = t => { t = String(t || ''); return /^TRIAGEM CONCLU/i.test(t) ? 'autuacao' : /^JUNTADA DE PETI[CÇ][AÃ]O INICIAL/i.test(t) ? 'peticao' : /^(DISTRIBU[IÍ]DO POR SORTEIO|REDISTRIBU[IÍ]DO)/i.test(t) ? 'distribuicao' : DELIB.test(t) ? 'ato' : t.trim() ? 'movimento' : null; };   // 'movimento': qualquer outra movimentação (manifestações, juntadas, conclusos…): o processo sai completo
 
 let pronto;
 export const garantePub = db => pronto ||= (async () => {
@@ -123,7 +124,7 @@ export async function montaPartes(db, it, site) {
   if (it.tipo === 'distribuicao') return [{ corpo: corpo(it) }];
   if (it.tipo === 'autuacao') return [];           // a mensagem inicial do post já é a autuação
   const proc = `${it.classe} ${NUM(it.numero)}`, assunto = corta(limpa(it.assunto), 200), peticao = it.tipo === 'peticao';
-  const titulo = peticao ? '📑 Petição inicial' : `📄 ${capital(it.titulo)}`, cor = peticao ? 0x1b5e20 : 0x4a148c;
+  const titulo = peticao ? '📑 Petição inicial' : `📄 ${capital(it.titulo)}`, cor = peticao ? 0x1b5e20 : it.tipo === 'movimento' ? 0x37474f : 0x4a148c;
   let texto = await textoDoAto(db, it);
   const desc = mdDe(it.descricao);
   const topo = `**${proc}** — ${assunto}` + (!peticao && texto && desc ? `\n*${corta(desc.replace(/\n+/g, ' '), 300)}*` : '');
@@ -297,7 +298,7 @@ export async function publica(env, site) {
   return { enviados };
 }
 
-// ---------- Importação do histórico: cria o post de TODOS os processos e põe neles a distribuição e os atos já existentes ----------
+// ---------- Importação do histórico: cria o post de TODOS os processos e põe neles a distribuição, os atos e as demais movimentações já existentes ----------
 // Entra na mesma fila (mais antigo primeiro, para o processo mais novo ficar no topo do fórum). Sem menções, com o rótulo "registro de <data de RP>",
 // mesmas regras de sigilo da publicação ao vivo, e sem repetir o que já foi publicado. Movimentações dos últimos 3 min ficam para a publicação ao vivo.
 const HIST = '%"hist":1%';
@@ -405,15 +406,15 @@ export function registraPub(app, { volta, log, falha }) {
     const canal = await canalDe(db, env, 'ato');
     const n = await db.prepare("SELECT SUM(estado='pend') AS pend, SUM(estado='ok') AS ok, SUM(estado='falhou') AS falhou, SUM(estado='segurado') AS seg, SUM(estado='ignorado') AS ign FROM discord_posts").first();
     const ult = (await db.prepare('SELECT d.*, p.classe, p.numero FROM discord_posts d JOIN processos p ON p.id=d.processo_id ORDER BY d.id DESC LIMIT 20').all()).results;
-    const tipoTxt = { autuacao: 'Autuação', peticao: 'Petição inicial', distribuicao: 'Distribuição', ato: 'Ato' }, estTxt = { pend: 'Na fila', ok: 'Publicado', falhou: 'Falhou', segurado: 'Segurado', ignorado: 'Não publicado' };
+    const tipoTxt = { autuacao: 'Autuação', peticao: 'Petição inicial', distribuicao: 'Distribuição', ato: 'Ato', movimento: 'Movimentação' }, estTxt = { pend: 'Na fila', ok: 'Publicado', falhou: 'Falhou', segurado: 'Segurado', ignorado: 'Não publicado' };
     const ligado = env.DISCORD_BOT_TOKEN && canal;
     const plano = ligado ? await planoHistorico(db) : [], hist = await progressoHistorico(db);
     return pagina(c, 'Publicações no Discord', 'Publicações no Discord', html`<div class="cd"><h2>Situação</h2>
 <p>${ligado ? html`<b>Ligado.</b> Fórum: <code>${canal}</code>.` : html`<b>Desligado.</b> ${env.DISCORD_BOT_TOKEN ? html`Falta a variável <code>DISCORD_CANAL_PJE</code> (ID do fórum).` : html`Falta o segredo <code>DISCORD_BOT_TOKEN</code>.`}`}</p>
 <p>Fila: <b>${n.pend || 0}</b> aguardando · <b>${n.ok || 0}</b> publicadas · <b>${n.falhou || 0}</b> com falha · <b>${n.seg || 0}</b> seguradas · <b>${n.ign || 0}</b> não publicadas (sigilo ou movimentação excluída).</p>
 ${ligado ? html`<form class="il" method="post" action="/admin/discord/teste"><button class="bs">Testar o fórum</button></form>` : ''}</div>
-<div class="cd"><h2>Como funciona</h2><p>Cada processo vira um <b>post no fórum</b>, criado na <b>autuação</b>. Dentro dele entram, sozinhos, <b>3 minutos depois</b> da movimentação: a <b>petição inicial</b>, a <b>distribuição</b> e os <b>atos</b> (despacho, decisão, acórdão, trânsito em julgado, baixa). Os atos saem <b>na íntegra</b>: o texto completo (em várias mensagens, se for longo) e os <b>anexos como arquivos</b> do Discord (o PDF abre direto), sem link para o site. Arquivo acima de 9 MB não cabe no Discord: nesse caso a mensagem avisa e indica o arquivo no site. Nesses 3 minutos você pode abrir o processo e clicar em <i>Não publicar no Discord</i> na movimentação (ou corrigir o nome). Processo que não é público vira o post <i>“Processo sigiloso”</i>, sem dados; quando o sigilo é levantado, o post é renomeado, a mensagem inicial mostra os dados e a petição inicial e a distribuição saem.</p></div>
-<div class="cd"><h2>Importar o histórico para o fórum</h2>${ligado ? html`<p>Cria o post de <b>todos os processos</b> do site e coloca neles a petição inicial, a distribuição e os atos que já existem (na íntegra, com os anexos), do mais antigo para o mais novo. <b>Não menciona ninguém</b>, marca cada mensagem como <i>registro de &lt;data no RP&gt;</i>, respeita o sigilo (processo não público vira “Processo sigiloso”) e não repete o que já foi publicado. Pode rodar de novo sem duplicar.</p>
+<div class="cd"><h2>Como funciona</h2><p>Cada processo vira um <b>post no fórum</b>, criado na <b>autuação</b>. Dentro dele entram, sozinhos, <b>3 minutos depois</b> da movimentação: a <b>petição inicial</b>, a <b>distribuição</b>, os <b>atos</b> (despacho, decisão, acórdão, trânsito em julgado, baixa) e <b>todas as demais movimentações</b> (manifestações, petições juntadas, conclusos, habilitação…): o processo sai <b>completo</b>, desde que seja público. Cada movimentação sai <b>na íntegra</b>: o texto completo (em várias mensagens, se for longo) e os <b>anexos como arquivos</b> do Discord (o PDF abre direto), sem link para o site. Arquivo acima de 9 MB não cabe no Discord: nesse caso a mensagem avisa e indica o arquivo no site. Nesses 3 minutos você pode abrir o processo e clicar em <i>Não publicar no Discord</i> na movimentação (ou corrigir o nome). Processo que não é público vira o post <i>“Processo sigiloso”</i>, sem dados; quando o sigilo é levantado, o post é renomeado, a mensagem inicial mostra os dados e a petição inicial e a distribuição saem.</p></div>
+<div class="cd"><h2>Importar o histórico para o fórum</h2>${ligado ? html`<p>Cria o post de <b>todos os processos</b> do site e coloca neles a petição inicial, a distribuição, os atos e todas as demais movimentações que já existem (na íntegra, com os anexos), do mais antigo para o mais novo. <b>Não menciona ninguém</b>, marca cada mensagem como <i>registro de &lt;data no RP&gt;</i>, respeita o sigilo (processo não público vira “Processo sigiloso”) e não repete o que já foi publicado. Pode rodar de novo sem duplicar.</p>
 ${plano.length ? html`<p>Falta importar: <b>${plano.filter(x => x.tipo === 'autuacao').length}</b> post(s) de processo e <b>${plano.filter(x => x.tipo !== 'autuacao').length}</b> mensagem(ns) dentro deles.</p><form class="il" method="post" action="/admin/discord/historico" data-confirma="Criar ${plano.filter(x => x.tipo === 'autuacao').length} post(s) e ${plano.filter(x => x.tipo !== 'autuacao').length} mensagem(ns) no fórum? Sem menções; o sigilo é respeitado. Leva alguns minutos."><input type="hidden" name="acao" value="importar"><button class="btn">Importar histórico</button></form>` : html`<p>Nada novo para importar.</p>`}
 ${(hist.pend || hist.ok || hist.falhou) ? html`<p>Importação: <b>${hist.ok}</b> publicadas · <b>${hist.pend}</b> na fila · <b>${hist.falhou}</b> com falha.${hist.pend ? html` <form class="il" method="post" action="/admin/discord/historico" data-confirma="Cancelar o que ainda está na fila da importação? O que já foi publicado continua no fórum."><input type="hidden" name="acao" value="cancelar"><button class="bl">Cancelar o que falta</button></form>` : ''}</p>` : ''}` : html`<p>Ligue a publicação primeiro (token e ID do fórum).</p>`}</div>
 <div class="cd"><h2>Recomeçar do zero</h2><p>Use quando os posts do fórum foram <b>apagados à mão</b> no Discord e o site ainda acha que estão publicados. Isso faz o site <b>esquecer tudo o que consta como publicado</b>: todos os processos voltam a ficar pendentes de publicação (depois é só clicar em <i>Importar histórico</i>). <b>Não apaga nada no Discord nem nos processos</b>; só as travas <i>Não publicar no Discord</i> são mantidas.</p>
