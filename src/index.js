@@ -25,6 +25,13 @@ const quandoRp = iso => fmtRp(iso) ? html`<span class="qrp" title="Off-RP: ${fmt
 const nomeDoc = t => { const x = String(t || 'Documento').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 const volta = (c, url, ok, erro) => c.redirect(url + (ok ? '?ok=' + encodeURIComponent(ok) : erro ? '?erro=' + encodeURIComponent(erro) : ''), 303);
 const falha = (c, msg) => pagina(c, 'Atenção', 'Aviso', html`<div class="cd"><h2>Não foi possível concluir</h2><p>${msg}</p><button class="bs" data-back>Voltar e corrigir</button></div>`, 400);
+// Erro inesperado: vai para o log do Worker e a página diz o que houve (o detalhe técnico só aparece para a administração)
+app.onError(async (e, c) => {
+  console.error('erro', c.req.method, new URL(c.req.url).pathname, e && e.stack || e);
+  const u = c.get('u'), det = u && (u.admin || u.ehAdmin) ? String(e && e.message || e).slice(0, 300) : '';
+  try { return await pagina(c, 'Erro', 'Erro interno do servidor', html`<div class="cd"><h2>Erro interno do servidor</h2><p>O PJe não conseguiu concluir a operação.</p>${det ? html`<p><b>Detalhe técnico (só a administração vê):</b> <code>${det}</code></p>` : ''}<button class="bs" data-back>Voltar</button></div>`, 500); }
+  catch { return c.text('Erro interno do servidor.', 500); }
+});
 const SITUACOES = ['Em andamento', 'Julgado', 'Arquivado', 'Suspenso'];
 const STATUS = ['ativo', 'ausente', 'impedido', 'vago'];
 const TITULOS_MIN = ['DESPACHO', 'DECISÃO MONOCRÁTICA', 'DECISÃO LIMINAR', 'EXTINÇÃO SEM RESOLUÇÃO DO MÉRITO', 'OUTRO'];
@@ -800,8 +807,9 @@ app.get('/admin/backup', async c => {
   return new Response(JSON.stringify(dados, null, 1), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="' + nome + '"', 'Cache-Control': 'no-store' } });
 });
 app.post('/admin/ministros/novo', async c => {
-  const b = await c.req.parseBody(), nome = up(b.nome.replace(/^MIN\.?\s*/i, ''), 80); if (!nome) return falha(c, 'Informe o nome.');
-  await c.env.DB.prepare('INSERT INTO ministros(nome,discord_id,tipo) VALUES(?,?,?)').bind(nome, txt(b.discord_id, 30) || null, b.tipo === 'jogador' ? 'jogador' : 'npc').run();
+  const b = await c.req.parseBody(), nome = up(String(b.nome || '').replace(/^MIN\.?\s*/i, ''), 80); if (!nome) return falha(c, 'Informe o nome.');
+  try { await c.env.DB.prepare('INSERT INTO ministros(nome,discord_id,tipo) VALUES(?,?,?)').bind(nome, txt(b.discord_id, 30) || null, b.tipo === 'jogador' ? 'jogador' : 'npc').run(); }
+  catch (e) { console.error('ministro novo', e && e.stack || e); return falha(c, 'O banco de dados recusou o cadastro: ' + String(e && e.message || e).slice(0, 250)); }
   await log(c, 'ministro novo', nome); return volta(c, '/admin/ministros', 'Ministro cadastrado.');
 });
 app.post('/admin/ministros/:id/status', async c => {
