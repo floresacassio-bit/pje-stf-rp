@@ -7,7 +7,7 @@ import { montaPartes, SQL_RESERVA, enviaParte } from '../src/publica.js';
 test('título: frase normal, com siglas e nomes próprios no lugar', () => {
   assert.equal(tituloAto('INFORMAÇÕES PRESTADAS PELA ALERJ'), 'Informações prestadas pela ALERJ');
   assert.equal(tituloAto('informações prestadas pela alerj'), 'Informações prestadas pela ALERJ');
-  assert.equal(tituloAto('INFORMAÇÕES PRESTADAS PELO GOVERNADOR DO ESTADO DO RIO DE JANEIRO'), 'Informações prestadas pelo governador do estado do Rio de Janeiro');
+  assert.equal(tituloAto('INFORMAÇÕES PRESTADAS PELO GOVERNADOR DO ESTADO DO RIO DE JANEIRO'), 'Informações prestadas pelo governador do Estado do Rio de Janeiro');
   assert.equal(tituloAto('MANIFESTAÇÃO DA AGU E DA PGR'), 'Manifestação da AGU e da PGR');
   assert.equal(tituloAto('HABILITAÇÃO DO ADVOGADO-GERAL DA UNIÃO'), 'Habilitação do Advogado-Geral da União');
   assert.equal(tituloAto('JUNTADA DE PETIÇÃO — ADPF 1'), 'Juntada de petição — ADPF 1');
@@ -27,19 +27,20 @@ const bd = ({ anexos = [], arquivos = {} }) => ({
 const ato = (o = {}) => ({ tipo: 'movimento', classe: 'ADPF', numero: 1, assunto: 'Direito Constitucional', titulo: 'INFORMAÇÕES PRESTADAS PELA ALERJ', descricao: '', conteudo: '<p>Texto da manifestação.</p>', andamento_id: 7, ...o });
 const arq = (n, tam = 600e3) => ({ id: n, nome: `a${n}.pdf`, mime: 'application/pdf', tamanho: tam, completo: 1 });
 
-test('anexos vão na MESMA mensagem do ato a que pertencem, na ordem da movimentação', async () => {
+test('anexos saem em mensagem própria, DEPOIS do texto, na ordem da movimentação', async () => {
   const db = bd({ anexos: [{ titulo: 'Informações da ALERJ', url: 'arquivo:1' }, { titulo: 'Anexo 1 — Certidão', url: 'arquivo:2' }], arquivos: { 1: arq(1), 2: arq(2) } });
   const p = await montaPartes(db, ato(), '');
-  assert.equal(p.length, 1);
-  assert.match(p[0].corpo.embeds[0].title, /Informações prestadas pela ALERJ/);
-  assert.deepEqual(p[0].arquivos.map(f => f.nome), ['Informações da ALERJ.pdf', 'Anexo 1 — Certidão.pdf']);
-  assert.equal(p[0].corpo.embeds[0].fields[0].value, '📎 Informações da ALERJ.pdf\n📎 Anexo 1 — Certidão.pdf');
+  assert.equal(p.length, 2);
+  assert.ok(!p[0].arquivos && p[0].corpo.embeds[0].title.includes('Informações prestadas pela ALERJ'));
+  assert.deepEqual(p[1].arquivos.map(f => f.nome), ['Informações da ALERJ.pdf', 'Anexo 1 — Certidão.pdf']);
+  assert.equal(p[1].corpo.content, '📎 **Anexos — Informações prestadas pela ALERJ**\n• Informações da ALERJ.pdf\n• Anexo 1 — Certidão.pdf');
+  assert.ok(!p[0].corpo.embeds[0].fields);
 });
-test('texto em várias mensagens: os anexos vão na última, depois do texto todo', async () => {
+test('texto em várias mensagens: os anexos vêm depois da última', async () => {
   const longo = Array.from({ length: 6 }, (_, i) => `<p>${'palavra '.repeat(300)}${i}</p>`).join('');
   const db = bd({ anexos: [{ titulo: 'Doc', url: 'arquivo:1' }], arquivos: { 1: arq(1) } });
   const p = await montaPartes(db, ato({ conteudo: longo }), '');
-  assert.ok(p.length >= 2);
+  assert.ok(p.length >= 3);
   assert.ok(p.slice(0, -1).every(x => !x.arquivos));
   assert.equal(p.at(-1).arquivos.length, 1);
 });
@@ -47,17 +48,18 @@ test('mais de 10 arquivos: o excedente segue logo depois, identificado pelo nome
   const anexos = [], arquivos = {};
   for (let i = 1; i <= 12; i++) { anexos.push({ titulo: `Anexo ${i}`, url: `arquivo:${i}` }); arquivos[i] = arq(i, 100e3); }
   const p = await montaPartes(bd({ anexos, arquivos }), ato(), '');
-  assert.equal(p.length, 2);
-  assert.equal(p[0].arquivos.length, 10);
-  assert.deepEqual(p[1].arquivos.map(f => f.nome), ['Anexo 11.pdf', 'Anexo 12.pdf']);
-  assert.match(p[1].corpo.content, /Informações prestadas pela ALERJ.*anexos \(2\/2\)/s);
+  assert.equal(p.length, 3);
+  assert.equal(p[1].arquivos.length, 10);
+  assert.deepEqual(p[2].arquivos.map(f => f.nome), ['Anexo 11.pdf', 'Anexo 12.pdf']);
+  assert.match(p[1].corpo.content, /Informações prestadas pela ALERJ\*\* \(1\/2\)/);
+  assert.match(p[2].corpo.content, /Informações prestadas pela ALERJ\*\* \(2\/2\)/);
 });
 test('grupos de até 9 MB; arquivo grande demais vira aviso no texto', async () => {
   const anexos = [1, 2, 3].map(i => ({ titulo: `G${i}`, url: `arquivo:${i}` })), arquivos = { 1: arq(1, 5e6), 2: arq(2, 5e6), 3: arq(3, 20e6) };
   const p = await montaPartes(bd({ anexos, arquivos }), ato(), 'https://x');
-  assert.equal(p.length, 2);
-  assert.deepEqual(p[0].arquivos.map(f => f.nome), ['G1.pdf']);
-  assert.deepEqual(p[1].arquivos.map(f => f.nome), ['G2.pdf']);
+  assert.equal(p.length, 3);
+  assert.deepEqual(p[1].arquivos.map(f => f.nome), ['G1.pdf']);
+  assert.deepEqual(p[2].arquivos.map(f => f.nome), ['G2.pdf']);
   assert.match(p[0].corpo.embeds[0].description, /G3 — arquivo de .* MB, grande demais/);
 });
 
@@ -82,17 +84,19 @@ test('reserva: um item só sai depois de todos os anteriores do mesmo processo',
   assert.equal(reserva(3), 1);
 });
 
-test('Discord recusa os arquivos: o texto do ato sai assim mesmo, com aviso dos anexos', async () => {
+test('Discord recusa os arquivos: avisa no post em vez de travar', async () => {
   const chamadas = [], f0 = globalThis.fetch;
-  globalThis.fetch = async (url, init) => { chamadas.push({ url: String(url), corpo: init.body }); return new Response(JSON.stringify(chamadas.length === 1 ? { code: 40005, message: 'Request entity too large' } : { id: '99' }), { status: chamadas.length === 1 ? 413 : 200 }); };
+  globalThis.fetch = async (url, init) => { chamadas.push({ corpo: init.body }); return new Response(JSON.stringify(chamadas.length === 1 ? { code: 40005, message: 'Request entity too large' } : { id: '99' }), { status: chamadas.length === 1 ? 413 : 200 }); };
   try {
-    const parte = { corpo: { embeds: [{ title: 'T', description: 'd', fields: [{ name: 'Anexos', value: '📎 a.pdf' }] }], allowed_mentions: { parse: [] } }, arquivos: [{ texto: 'abc', nome: 'a.pdf', mime: 'application/pdf', tamanho: 3 }] };
+    const parte = { corpo: { content: '📎 **Anexos — T**', allowed_mentions: { parse: [] } }, arquivos: [{ texto: 'abc', nome: 'a.pdf', mime: 'application/pdf', tamanho: 3 }] };
     const r = await enviaParte(null, { DISCORD_BOT_TOKEN: 'x' }, '555', parte);
     assert.equal(r.ok, true);
     assert.equal(chamadas.length, 2);
     assert.ok(chamadas[0].corpo instanceof FormData);
-    const reenvio = JSON.parse(chamadas[1].corpo);
-    assert.equal(reenvio.embeds[0].title, 'T');
-    assert.match(reenvio.embeds[0].fields[0].value, /a\.pdf — não foi possível enviar/);
+    assert.match(JSON.parse(chamadas[1].corpo).content, /a\.pdf — não foi possível enviar/);
   } finally { globalThis.fetch = f0; }
+});
+test('títulos: União e órgãos', () => {
+  assert.equal(tituloAto('MANIFESTAÇÃO DA UNIÃO E DA ADVOCACIA-GERAL DA UNIÃO'), 'Manifestação da União e da Advocacia-Geral da União');
+  assert.equal(tituloAto('INFORMAÇÕES PRESTADAS PELO GOVERNADOR DO ESTADO DO RIO DE JANEIRO'), 'Informações prestadas pelo governador do Estado do Rio de Janeiro');
 });
