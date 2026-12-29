@@ -160,19 +160,16 @@ export async function montaPartes(db, it, site) {
     partes.push({ corpo: { embeds: [{ title: titulo, description: `${topo}\n\n${pe[0]}\n\n*… texto longo (${texto.length} caracteres): a íntegra segue no arquivo anexo.*`, color: cor, footer: rod(it) }], allowed_mentions: { parse: [] } } });
   } else if (!pe.length) partes.push({ corpo: { embeds: [{ title: titulo, description: topo, color: cor, footer: rod(it) }], allowed_mentions: { parse: [] } } });
   else pe.forEach((x, i) => partes.push({ corpo: { embeds: [{ title: i ? undefined : titulo, description: (i ? '' : topo + '\n\n') + x, color: cor, footer: { text: rod(it).text + (pe.length > 1 ? ` · ${i + 1}/${pe.length}` : '') } }], allowed_mentions: { parse: [] } } }));
-  // Anexos: o primeiro grupo vai NA MESMA MENSAGEM do fim do texto do ato (não há como cair no ato errado, nem fora de ordem);
-  // se passar de 10 arquivos ou 9 MB, os grupos seguintes vão em mensagens logo depois, cada uma com o nome do ato.
+  // Anexos: SEMPRE em mensagem própria, logo DEPOIS de todo o texto do ato (o Discord mostra o arquivo acima do embed quando vão na
+  // mesma mensagem, o que quebra a leitura de peças textuais). A ordem é garantida porque o processo só avança depois do ato anterior
+  // (SQL_RESERVA) e as partes saem em sequência. Cada mensagem de arquivos traz o nome do ato; até 10 arquivos e 9 MB por mensagem.
   const grupos = [];
   for (let i = 0; i < lista.length;) {
     const grupo = []; let tam = 0;
     while (i < lista.length && grupo.length < MAX_ARQS_MSG && (!grupo.length || tam + lista[i].tamanho <= MAX_ARQ)) { tam += lista[i].tamanho; grupo.push(lista[i++]); }
     grupos.push(grupo);
   }
-  const nomes = g => g.map(f => '📎 ' + f.nome).join('\n');
-  grupos.forEach((g, k) => {
-    if (!k) { const u = partes[partes.length - 1]; u.arquivos = g; u.corpo.embeds[0].fields = [{ name: grupos.length > 1 ? `Anexos (1/${grupos.length})` : 'Anexos', value: nomes(g).slice(0, 1000) }]; }
-    else partes.push({ corpo: { content: `**${tit}** — anexos (${k + 1}/${grupos.length})\n${nomes(g)}`.slice(0, 1900), allowed_mentions: { parse: [] } }, arquivos: g });
-  });
+  grupos.forEach((g, k) => partes.push({ corpo: { content: `📎 **Anexos — ${tit}**${grupos.length > 1 ? ` (${k + 1}/${grupos.length})` : ''}\n${g.map(f => '• ' + f.nome).join('\n')}`.slice(0, 1900), allowed_mentions: { parse: [] } }, arquivos: g }));
   return partes;
 }
 
@@ -207,11 +204,6 @@ export async function enviaParte(db, env, thread, parte) {
     fd.append('payload_json', JSON.stringify({ ...parte.corpo, attachments: parte.arquivos.map((f, i) => ({ id: i, filename: f.nome })) }));
     for (let i = 0; i < parte.arquivos.length; i++) { const f = parte.arquivos[i]; fd.append(`files[${i}]`, new Blob([f.texto !== undefined ? f.texto : await bytesDoArquivo(db, f.id)], { type: f.mime }), f.nome); }
     const r = trata(await resposta(await fetch(API + `/channels/${thread}/messages`, { method: 'POST', headers: { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN, 'User-Agent': 'DiscordBot (pje-stf-rp, 1.0)' }, body: fd })));
-    if (r.falhou && parte.corpo.embeds && parte.corpo.embeds[0].fields) {   // o Discord recusou a mensagem com os arquivos: reenvia o ato (texto) sem eles, avisando quais não foram
-      uso.n++;
-      const aviso = parte.arquivos.map(f => `📎 ${f.nome} — não foi possível enviar o arquivo ao Discord (${r.erro.slice(0, 60)}).`).join('\n').slice(0, 1000);
-      return chama(env, 'POST', `/channels/${thread}/messages`, { ...parte.corpo, embeds: [{ ...parte.corpo.embeds[0], fields: [{ name: 'Anexos', value: aviso }] }] });
-    }
     if (r.falhou) {   // o Discord recusou os arquivos (ex.: tamanho): avisa no post, em vez de travar o resto
       uso.n++;
       return chama(env, 'POST', `/channels/${thread}/messages`, { content: parte.arquivos.map(f => `📎 ${f.nome} — não foi possível enviar o arquivo ao Discord (${r.erro.slice(0, 80)}).`).join('\n').slice(0, 1900), allowed_mentions: { parse: [] } });
