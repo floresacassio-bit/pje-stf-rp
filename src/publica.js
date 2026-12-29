@@ -68,12 +68,21 @@ const ENT = { nbsp: ' ', lt: '<', gt: '>', quot: '"', amp: '&', apos: "'", '#39'
 const decod = t => t.replace(/&(nbsp|lt|gt|quot|amp|apos|#39);/g, (_, e) => ENT[e]).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n));
 const escMd = t => t.replace(/([*_~`|\\])/g, '\\$1');
 export const mdDe = h => {
-  const pedacos = String(h || '').split(/(<[^>]+>)/); let out = '', href = null, rot = false;
+  const pedacos = String(h || '').split(/(<[^>]+>)/); let out = '', href = null, rot = false, tit = null;
+  const quebra = n => { out = out.replace(/[ \t]+$/, ''); if (!out) return; const m = /\n*$/.exec(out)[0].length; if (m < n) out += '\n'.repeat(n - m); };   // garante n quebras de linha antes do próximo bloco
   for (const x of pedacos) {
     if (!x) continue;
     if (x[0] !== '<') { out += escMd(decod(x)); continue; }
     const tag = (/^<\/?\s*([a-z0-9]+)/i.exec(x) || [])[1]?.toLowerCase(), fecha = x[1] === '/';
-    if (tag === 'b' || tag === 'strong' || /^h[1-6]$/.test(tag || '')) out += '**';
+    if (/^h[1-6]$/.test(tag || '')) {
+      // Título: texto em negrito, sozinho no seu parágrafo. O negrito só entra se houver texto, para títulos seguidos não se colarem.
+      if (!fecha) { quebra(2); tit = out.length; }
+      else if (tit !== null) {
+        const t = out.slice(tit).replace(/\*\*/g, '').replace(/\s*\n\s*/g, ' ').trim();
+        out = out.slice(0, tit) + (t ? `**${t}**\n\n` : ''); tit = null;
+      }
+    }
+    else if (tag === 'b' || tag === 'strong') out += '**';
     else if (tag === 'i' || tag === 'em') out += '*';
     else if (tag === 'u') out += '__';
     else if (tag === 's' || tag === 'strike' || tag === 'del') out += '~~';
@@ -81,12 +90,15 @@ export const mdDe = h => {
     else if (tag === 'img') out += '[imagem]';
     else if (tag === 'li' && !fecha) out += (!out || out.endsWith('\n') ? '' : '\n') + '• ';
     else if (tag === 'a') { if (!fecha) { href = (/href="([^"]*)"/i.exec(x) || [])[1] || null; out += href && /^https?:/i.test(href) ? '[' : ''; } else { if (href && /^https?:/i.test(href)) out += `](${href})`; href = null; } }
+    else if (!fecha && (tag === 'p' || tag === 'blockquote' || tag === 'ul' || tag === 'ol' || tag === 'table')) quebra(2);
+    else if (!fecha && (tag === 'div' || tag === 'tr')) quebra(1);
     else if (fecha && (tag === 'p' || tag === 'blockquote' || tag === 'ul' || tag === 'ol' || tag === 'table')) out += '\n\n';
     else if (fecha && (tag === 'div' || tag === 'tr' || tag === 'li')) out += '\n';
     else if (fecha && (tag === 'td' || tag === 'th')) out += ' | ';
     else if (tag === 'span') { if (!fecha) rot = /class="d-rot"/.test(x); else if (rot) { out += ' '; rot = false; } }   // rótulo do cabeçalho do documento ("Relator") ganha um espaço antes do valor
   }
-  return out.replace(/\*\*\s*\*\*/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/ \|(?=\s*(\n|$))/g, '').trim();
+  // negrito vazio some, mas o espaço que estava entre dois trechos em negrito fica ("**A** **B**" → "**A B**")
+  return out.replace(/\*\*([ \t]*)\*\*/g, '$1').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/ \|(?=\s*(\n|$))/g, '').trim();
 };
 const MAX_MSG = 3800, MAX_PARTES_TEXTO = 12, MAX_ARQ = 9 * 1024 * 1024, MAX_ARQS_MSG = 10, ORCAMENTO = 40;
 // Parte o texto em pedaços de até n caracteres, preferindo o fim de parágrafo
