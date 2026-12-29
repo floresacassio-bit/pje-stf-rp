@@ -1,3 +1,4 @@
+import { tituloAto } from './titulos.js';
 import { html, fmtRp } from './util.js';
 import { pagina, ico, NUM, MIN } from './layout.js';
 import { discord, cfgGet, cfgSet, temDiscord } from './bot.js';
@@ -41,7 +42,6 @@ export const garantePub = db => pronto ||= (async () => {
 const limpa = s => String(s || '').replace(/[*_~`|>\\[\]]/g, '').replace(/\s+/g, ' ').trim();
 const semHtml = s => limpa(String(s || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"'));
 const corta = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
-const capital = t => { const x = String(t || '').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 
 // Canal de cada tipo de evento: config 'discord_canal_<tipo>' (se existir) ou DISCORD_CANAL_PJE
 export const canalDe = async (db, env, tipo) => (await cfgGet(db, 'discord_canal_' + tipo)) || (env.DISCORD_CANAL_PJE ? String(env.DISCORD_CANAL_PJE) : null);
@@ -136,7 +136,7 @@ export async function montaPartes(db, it, site) {
   if (it.tipo === 'distribuicao') return [{ corpo: corpo(it) }];
   if (it.tipo === 'autuacao') return [];           // a mensagem inicial do post já é a autuação
   const proc = `${it.classe} ${NUM(it.numero)}`, assunto = corta(limpa(it.assunto), 200), peticao = it.tipo === 'peticao';
-  const titulo = peticao ? '📑 Petição inicial' : `📄 ${capital(it.titulo)}`, cor = peticao ? 0x1b5e20 : it.tipo === 'movimento' ? 0x37474f : 0x4a148c;
+  const tit = peticao ? 'Petição inicial' : tituloAto(it.titulo), titulo = peticao ? '📑 Petição inicial' : `📄 ${tit}`, cor = peticao ? 0x1b5e20 : it.tipo === 'movimento' ? 0x37474f : 0x4a148c;
   let texto = await textoDoAto(db, it);
   const desc = mdDe(it.descricao);
   const topo = `**${proc}** — ${assunto}` + (!peticao && texto && desc ? `\n*${corta(desc.replace(/\n+/g, ' '), 300)}*` : '');
@@ -154,15 +154,25 @@ export async function montaPartes(db, it, site) {
   if (avisos.length) texto = (texto ? texto + '\n\n' : '') + avisos.join('\n');
   const pe = texto ? pedacos(texto) : [];
   const partes = [];
+  let lista = arquivos;      // tudo o que vai como arquivo, nesta ordem: (texto longo,) anexos na ordem da movimentação
   if (pe.length > MAX_PARTES_TEXTO) {   // texto enorme: o começo na mensagem e a íntegra num arquivo de texto
-    partes.push({ corpo: { embeds: [{ title: titulo, description: `${topo}\n\n${pe[0]}\n\n*… texto longo (${texto.length} caracteres): a íntegra segue no arquivo anexo.*`, color: cor, footer: rod(it) }], allowed_mentions: { parse: [] } }, arquivos: [{ texto: texto.replace(/\\([*_~`|\\])/g, '$1'), nome: nomeArquivo(it.titulo || 'texto', 'x.txt'), mime: 'text/plain; charset=utf-8', tamanho: texto.length }] });
+    lista = [{ texto: texto.replace(/\\([*_~`|\\])/g, '$1'), nome: nomeArquivo(it.titulo || 'texto', 'x.txt'), mime: 'text/plain; charset=utf-8', tamanho: texto.length }, ...arquivos];
+    partes.push({ corpo: { embeds: [{ title: titulo, description: `${topo}\n\n${pe[0]}\n\n*… texto longo (${texto.length} caracteres): a íntegra segue no arquivo anexo.*`, color: cor, footer: rod(it) }], allowed_mentions: { parse: [] } } });
   } else if (!pe.length) partes.push({ corpo: { embeds: [{ title: titulo, description: topo, color: cor, footer: rod(it) }], allowed_mentions: { parse: [] } } });
   else pe.forEach((x, i) => partes.push({ corpo: { embeds: [{ title: i ? undefined : titulo, description: (i ? '' : topo + '\n\n') + x, color: cor, footer: { text: rod(it).text + (pe.length > 1 ? ` · ${i + 1}/${pe.length}` : '') } }], allowed_mentions: { parse: [] } } }));
-  for (let i = 0; i < arquivos.length;) {     // anexos: até 10 arquivos e 9 MB por mensagem
+  // Anexos: o primeiro grupo vai NA MESMA MENSAGEM do fim do texto do ato (não há como cair no ato errado, nem fora de ordem);
+  // se passar de 10 arquivos ou 9 MB, os grupos seguintes vão em mensagens logo depois, cada uma com o nome do ato.
+  const grupos = [];
+  for (let i = 0; i < lista.length;) {
     const grupo = []; let tam = 0;
-    while (i < arquivos.length && grupo.length < MAX_ARQS_MSG && (!grupo.length || tam + arquivos[i].tamanho <= MAX_ARQ)) { tam += arquivos[i].tamanho; grupo.push(arquivos[i++]); }
-    partes.push({ corpo: { content: grupo.map(g => '📎 ' + g.nome).join('\n').slice(0, 1900), allowed_mentions: { parse: [] } }, arquivos: grupo });
+    while (i < lista.length && grupo.length < MAX_ARQS_MSG && (!grupo.length || tam + lista[i].tamanho <= MAX_ARQ)) { tam += lista[i].tamanho; grupo.push(lista[i++]); }
+    grupos.push(grupo);
   }
+  const nomes = g => g.map(f => '📎 ' + f.nome).join('\n');
+  grupos.forEach((g, k) => {
+    if (!k) { const u = partes[partes.length - 1]; u.arquivos = g; u.corpo.embeds[0].fields = [{ name: grupos.length > 1 ? `Anexos (1/${grupos.length})` : 'Anexos', value: nomes(g).slice(0, 1000) }]; }
+    else partes.push({ corpo: { content: `**${tit}** — anexos (${k + 1}/${grupos.length})\n${nomes(g)}`.slice(0, 1900), allowed_mentions: { parse: [] } }, arquivos: g });
+  });
   return partes;
 }
 
@@ -173,7 +183,7 @@ const trata = r => {
   if (r.s === 429) return { depois: true, espera: Math.ceil((Number(r.j.retry_after) || 5) * 1000) + 500, erro: msg, limite: true };
   if (r.s === 401) return { parar: true, erro: 'Token do bot recusado pelo Discord (HTTP 401). Gere um novo token e atualize o segredo DISCORD_BOT_TOKEN.' };
   if (r.s === 403) return { falhou: true, erro: msg + ' – o bot não tem permissão no canal (precisa de Ver canal, Enviar mensagens e Incorporar links).' };
-  if (r.s === 404 || r.s === 400) return { falhou: true, erro: msg };
+  if (r.s === 404 || r.s === 400 || r.s === 413) return { falhou: true, erro: msg };
   return { depois: true, erro: msg };
 };
 const chama = async (env, metodo, caminho, c) => { uso.n++; try { return trata(await discord(env, metodo, caminho, c)); } catch (e) { return { depois: true, erro: 'Falha de rede: ' + String(e.message || e).slice(0, 120) }; } };
@@ -189,7 +199,7 @@ async function bytesDoArquivo(db, id) {
   const out = new Uint8Array(total); let o = 0; for (const u of bin) { out.set(u, o); o += u.length; }
   return out;
 }
-async function enviaParte(db, env, thread, parte) {
+export async function enviaParte(db, env, thread, parte) {
   uso.n++;
   if (!parte.arquivos || !parte.arquivos.length) return chama(env, 'POST', `/channels/${thread}/messages`, parte.corpo);
   try {
@@ -197,6 +207,11 @@ async function enviaParte(db, env, thread, parte) {
     fd.append('payload_json', JSON.stringify({ ...parte.corpo, attachments: parte.arquivos.map((f, i) => ({ id: i, filename: f.nome })) }));
     for (let i = 0; i < parte.arquivos.length; i++) { const f = parte.arquivos[i]; fd.append(`files[${i}]`, new Blob([f.texto !== undefined ? f.texto : await bytesDoArquivo(db, f.id)], { type: f.mime }), f.nome); }
     const r = trata(await resposta(await fetch(API + `/channels/${thread}/messages`, { method: 'POST', headers: { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN, 'User-Agent': 'DiscordBot (pje-stf-rp, 1.0)' }, body: fd })));
+    if (r.falhou && parte.corpo.embeds && parte.corpo.embeds[0].fields) {   // o Discord recusou a mensagem com os arquivos: reenvia o ato (texto) sem eles, avisando quais não foram
+      uso.n++;
+      const aviso = parte.arquivos.map(f => `📎 ${f.nome} — não foi possível enviar o arquivo ao Discord (${r.erro.slice(0, 60)}).`).join('\n').slice(0, 1000);
+      return chama(env, 'POST', `/channels/${thread}/messages`, { ...parte.corpo, embeds: [{ ...parte.corpo.embeds[0], fields: [{ name: 'Anexos', value: aviso }] }] });
+    }
     if (r.falhou) {   // o Discord recusou os arquivos (ex.: tamanho): avisa no post, em vez de travar o resto
       uso.n++;
       return chama(env, 'POST', `/channels/${thread}/messages`, { content: parte.arquivos.map(f => `📎 ${f.nome} — não foi possível enviar o arquivo ao Discord (${r.erro.slice(0, 80)}).`).join('\n').slice(0, 1900), allowed_mentions: { parse: [] } });
@@ -256,6 +271,11 @@ async function garanteThread(db, env, it, pub, forum, site) {
 }
 
 // ---------- 3) Envia a fila ----------
+// Reserva de um item (vale por 2 min). Dentro de um mesmo processo a ordem é ESTRITA: um item só é reservado quando nenhum item anterior
+// do mesmo processo ainda está por publicar (nem sendo enviado por outra execução, nem esperando nova tentativa). Sem isso, duas
+// execuções simultâneas (cron + envio disparado por um POST do site) mandavam itens diferentes ao mesmo post ao mesmo tempo, e os
+// arquivos, mais lentos que o texto, chegavam depois do ato seguinte.
+export const SQL_RESERVA = "UPDATE discord_posts SET proximo=? WHERE id=? AND estado='pend' AND proximo<=? AND NOT EXISTS (SELECT 1 FROM discord_posts e WHERE e.processo_id=discord_posts.processo_id AND e.estado='pend' AND e.id<discord_posts.id)";
 export async function publica(env, site) {
   const db = env.DB; if (!db) return { enviados: 0 };
   site = site || env.SITE_URL || '';
@@ -267,7 +287,7 @@ export async function publica(env, site) {
   const itens = (await db.prepare(`SELECT d.*, p.classe, p.numero, p.assunto, p.sigilo, p.autuado_em, a.titulo, a.descricao, a.conteudo, a.quando AS aquando FROM discord_posts d JOIN processos p ON p.id=d.processo_id LEFT JOIN andamentos a ON a.id=d.andamento_id WHERE d.estado='pend' AND d.proximo<=? ORDER BY d.id LIMIT ${LOTE}`).bind(agora).all()).results;
   let enviados = 0;
   for (const it of itens) {
-    const res = await db.prepare("UPDATE discord_posts SET proximo=? WHERE id=? AND estado='pend' AND proximo<=?").bind(new Date(Date.now() + 120e3).toISOString(), it.id, agora).run();
+    const res = await db.prepare(SQL_RESERVA).bind(new Date(Date.now() + 120e3).toISOString(), it.id, agora).run();
     if (res.meta && res.meta.changes === 0) continue;
     const marca = (estado, motivo) => db.prepare('UPDATE discord_posts SET estado=?, motivo=? WHERE id=?').bind(estado, motivo, it.id).run();
     if (uso.n >= ORCAMENTO) { await db.prepare('UPDATE discord_posts SET proximo=? WHERE id=?').bind(agoraIso(), it.id).run(); break; }
