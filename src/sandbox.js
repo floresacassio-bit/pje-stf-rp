@@ -8,11 +8,11 @@
 export const TABELAS = [
   'perfis', 'ministros', 'processos', 'partes', 'andamentos', 'anexos', 'arquivos', 'arquivo_partes', 'notif',
   'ministro_fotos', 'sessoes', 'pauta', 'votos', 'voto_anexos', 'voto_docs', 'ata_pres', 'liberacoes', 'institucionais', 'habilitacoes',
-  'inst_tentativas', 'config', 'documentos', 'rascunhos', 'logs', 'fila_dm', 'dm_canais', 'dm_pref',
+  'inst_tentativas', 'config', 'documentos', 'rascunhos', 'logs', 'fila_dm', 'dm_canais', 'dm_pref', 'discord_posts', 'discord_threads',
 ];
 const NOMES = new Set(TABELAS);
 // O que não é copiado (o conteúdo): arquivos enviados são lidos da tabela real quando não houver cópia; fotos têm rota própria
-const SEM_DADOS = new Set(['logs', 'arquivo_partes', 'inst_tentativas', 'fila_dm', 'dm_canais', 'dm_pref']);
+const SEM_DADOS = new Set(['logs', 'arquivo_partes', 'inst_tentativas', 'fila_dm', 'dm_canais', 'dm_pref', 'discord_posts', 'discord_threads']);   // o teste nunca publica no Discord: começa com a fila vazia
 const COPIA = { ministro_fotos: "SELECT ministro_id, mime, '', atualizado FROM ministro_fotos" };
 const VALIDADE_MS = 3 * 864e5;
 
@@ -57,6 +57,7 @@ const limpaAntigas = async db => {
 // Cria a cópia: estrutura (tabelas e índices) e dados atuais. Tudo em uma só transação.
 export const criaTeste = async (db, id) => {
   const pref = prefixo(id); if (!pref) throw new Error('Identificação inválida para o modo de teste.');
+  await (await import('./publica.js')).garantePub(db);   // garante que as tabelas da publicação no Discord existem para serem copiadas (vazias)
   const reais = (await db.prepare("SELECT name, sql FROM sqlite_master WHERE type='table'").all()).results;
   const desconhecida = reais.find(t => !NOMES.has(t.name) && !/^(sqlite_|_cf_|d1_|tt\d+_)/.test(t.name));
   if (desconhecida) throw new Error(`O modo de teste ainda não conhece a tabela "${desconhecida.name}". Nada foi gravado.`);
