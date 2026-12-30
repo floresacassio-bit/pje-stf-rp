@@ -8,12 +8,12 @@
 export const INICIO = '2026-11-01';              // 1º dia de jogo (01/01/2002 de RP, 00:00)
 export const ANO_INICIAL = 2002;
 export const PAUSAS = [['2026-11-08', '2026-11-29']]; // [primeiro, último] dia sem contagem (inclusive)
-export const RECESSOS = [['2026-12-20', '2027-01-02']]; // [primeiro, último] dia do recesso (inclusive); o RP fica parado
+export const RECESSOS = [['2026-12-20', '2026-12-29']];   // encurtado: o RP voltou em 30/12/2026 às 21:00 (PAUSA_MANUAL.ate) // [primeiro, último] dia do recesso (inclusive); o RP fica parado
 // PAUSA MANUAL (servidor parado por tempo indeterminado): a data de RP fica congelada na data calculada para `de`.
 // Ao retomar, troque `ate` pelo instante em que o RP voltou (ex.: '2027-01-03T08:00:00-03:00'): o relógio continua DA data
 // congelada e todo o tempo real parado é descontado (a parte que já caía em PAUSAS/RECESSOS não é descontada duas vezes).
 // Sem pausa manual: PAUSA_MANUAL = null. Mesma regra do bot (arauto) — mantenha os dois iguais.
-export const PAUSA_MANUAL = { de: '2026-12-09T21:00:00-03:00', ate: null };
+export const PAUSA_MANUAL = { de: '2026-12-09T21:00:00-03:00', ate: '2026-12-30T21:00:00-03:00' };   // retomada: 30/12/2026 às 21:00, em 20/12/2006
 const EX = PAUSA_MANUAL && { de: Date.parse(PAUSA_MANUAL.de), ate: PAUSA_MANUAL.ate ? Date.parse(PAUSA_MANUAL.ate) : Infinity };
 const DIAS_ANO = { 2002: 3, 2003: 3 };           // dias de jogo por ano; a partir de 2004: par = 4, ímpar = 3
 export const diasDoAno = a => DIAS_ANO[a] || (a % 2 === 0 ? 4 : 3);
