@@ -50,3 +50,24 @@ test('retificar muda a localização; sem o campo, mantém', async () => {
   await req('/processo/4/retificar', { classe: 'Inq', assunto: 'ASSUNTO X', situacao: 'Em andamento' });
   assert.equal(sq.prepare('SELECT localizacao l FROM processos').get().l, 'RJ');
 });
+
+test('no cadastro (protocolo) a pessoa escolhe a localização; sem escolher, DF', async () => {
+  const { sq, req } = await amb;
+  sq.exec("INSERT INTO perfis(discord_id,nome,oab,npc) VALUES('99','PGR TESTE','',1)");
+  sq.exec("INSERT INTO institucionais(perfil_id,funcao,criado) VALUES(1,'Procurador-Geral da República','2026-12-01')");
+  const form = await (await req('/admin/protocolar')).text();
+  assert.match(form, /<select name="localizacao">.*<option value="DF" selected>DF – Distrito Federal<\/option>/s);
+  assert.match(form, /<option value="RJ">RJ – Rio de Janeiro<\/option>/);
+  const base = { classe: 'Inq', assunto: 'ASSUNTO NOVO', sintese: '<p>fatos</p>', requerido: 'FULANO', perfil_id: '1' };
+  assert.equal((await req('/admin/protocolar', { ...base, localizacao: 'SP' })).status, 303);
+  assert.equal((await req('/admin/protocolar', base)).status, 303);
+  assert.equal((await req('/admin/protocolar', { ...base, localizacao: 'x1!' })).status, 303);
+  assert.deepEqual(sq.prepare("SELECT numero, localizacao FROM processos WHERE assunto='ASSUNTO NOVO' ORDER BY numero").all().map(x => ({ ...x })), [{ numero: 5, localizacao: 'SP' }, { numero: 6, localizacao: 'DF' }, { numero: 7, localizacao: 'X' }]);
+  assert.match(await (await req('/processo/5')).text(), /<h1[^>]*>Inq 05\/SP<\/h1>/);
+});
+test('retificar: seletor com a localização atual marcada (inclusive valor fora da lista)', async () => {
+  const { sq, req } = await amb;
+  assert.match(await (await req('/processo/5')).text(), /<option value="SP" selected>SP – São Paulo<\/option>/);
+  sq.exec("UPDATE processos SET localizacao='REPÚBLICA ITALIANA' WHERE numero=5");
+  assert.match(await (await req('/processo/5')).text(), /<option value="REPÚBLICA ITALIANA" selected>REPÚBLICA ITALIANA<\/option>/);
+});

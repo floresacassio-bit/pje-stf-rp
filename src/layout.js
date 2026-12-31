@@ -58,6 +58,9 @@ export const NUM = n => String(n).padStart(2, '0');
 // Localização (origem) do processo, depois do número: "Inq 04/DF". Padrão DF; editável na retificação.
 export const LOC_PADRAO = 'DF';
 export const locDe = x => String(x || '').toUpperCase().replace(/[^A-ZÀ-Ü]/g, '').slice(0, 12) || LOC_PADRAO;
+export const UFS = [['AC', 'Acre'], ['AL', 'Alagoas'], ['AP', 'Amapá'], ['AM', 'Amazonas'], ['BA', 'Bahia'], ['CE', 'Ceará'], ['DF', 'Distrito Federal'], ['ES', 'Espírito Santo'], ['GO', 'Goiás'], ['MA', 'Maranhão'], ['MT', 'Mato Grosso'], ['MS', 'Mato Grosso do Sul'], ['MG', 'Minas Gerais'], ['PA', 'Pará'], ['PB', 'Paraíba'], ['PR', 'Paraná'], ['PE', 'Pernambuco'], ['PI', 'Piauí'], ['RJ', 'Rio de Janeiro'], ['RN', 'Rio Grande do Norte'], ['RS', 'Rio Grande do Sul'], ['RO', 'Rondônia'], ['RR', 'Roraima'], ['SC', 'Santa Catarina'], ['SP', 'São Paulo'], ['SE', 'Sergipe'], ['TO', 'Tocantins']];
+// Opções do seletor de localização; `atual` fora da lista (valor antigo/personalizado) é mantido como opção
+export const opcoesLoc = atual => { const a = atual || LOC_PADRAO; return html`${UFS.map(([u, n]) => html`<option value="${u}"${u === a ? raw(' selected') : ''}>${u} – ${n}</option>`)}${UFS.some(([u]) => u === a) ? '' : html`<option value="${a}" selected>${a}</option>`}`; };
 export const PROC = p => `${p.classe} ${NUM(p.numero)}/${p.localizacao || LOC_PADRAO}`;
 
 // Botão do tema: a lua aparece no tema claro (leva ao escuro) e o sol no escuro (leva ao claro); o texto é ajustado pelo app.js
