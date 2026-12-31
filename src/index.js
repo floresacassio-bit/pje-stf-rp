@@ -7,7 +7,7 @@ import { registraSessoes, garanteSessoes, fotosMap, fotoImg, votosPendentes, pau
 import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { registraComunicacoes } from './comunicacoes.js';
 import { registraExportar, menuExportar } from './exportar.js';
-import { botDepois, garanteBot, cardDm, registraBot, entregaFila } from './bot.js';
+import { botDepois, garanteBot, cardDm, registraBot, entregaFila, avisaPrevencao, cfgGet, cfgSet } from './bot.js';
 import { pubDepois, publica, registraPub, pubDoProcesso, celulaDiscord, apagaPostDiscord } from './publica.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
 import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, ehPGR, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt, PROC, locDe, opcoesLoc } from './layout.js';
@@ -38,6 +38,9 @@ const STATUS = ['ativo', 'ausente', 'impedido', 'vago'];
 const TITULOS_MIN = ['DESPACHO', 'DECISÃO MONOCRÁTICA', 'DECISÃO LIMINAR', 'EXTINÇÃO SEM RESOLUÇÃO DO MÉRITO', 'OUTRO'];
 
 // Acrescenta um andamento (usar dentro de db.batch)
+const TIT_PREVENCAO = 'AGUARDANDO DISTRIBUIÇÃO — POSSÍVEL PREVENÇÃO';
+const aguardaPrev = p => !p.relator_id && !!p.prevencao;   // processo parado na fila de distribuição por possível prevenção
+const pendentePrev = (p, u) => !aguardaPrev(p) ? '' : html`<div class="msg" style="margin-top:10px"><b>Distribuição pendente — possível prevenção</b><br>Apontado pela parte: ${p.prevencao}.${u && u.admin ? html`<form method="post" action="/processo/${p.numero}/prevencao/reconhecer" class="acoes" style="margin-top:8px;align-items:end"><label>Nº do processo prevento<input name="prevento" type="number" min="1" required placeholder="número do processo (ex.: 2)" style="width:190px"></label><button class="btn">Reconhecer prevenção</button></form><form method="post" action="/processo/${p.numero}/prevencao/afastar" style="margin-top:6px"><button class="bs">Afastar prevenção e sortear</button></form>` : html`<br>A administração fará a distribuição.`}</div>`;
 const mov = (db, pid, t, d, r, cont) => db.prepare('INSERT INTO andamentos(processo_id,seq,quando,titulo,descricao,responsavel,conteudo) VALUES(?,(SELECT COALESCE(MAX(seq),0)+1 FROM andamentos WHERE processo_id=?),?,?,?,?,?)').bind(pid, pid, agora(), t, d || null, r, cont || null);
 const log = (c, acao, det) => c.env.DB.prepare('INSERT INTO logs(quando,admin_id,acao,detalhes) VALUES(?,?,?,?)').bind(agora(), c.get('u').id, acao, det || '').run();
 
@@ -126,12 +129,15 @@ const etiquetas = p => html`${p.liminar ? tag('LIMINAR') : ''}${(p.etiquetas || 
 // ---------- Notificações: movimentações dos meus processos que não fui eu quem fez ----------
 const corte30 = () => new Date(Date.now() - 30 * 864e5).toISOString();
 let tabNotif;
-// Coluna "localizacao" (origem do processo, padrão DF): criada na primeira requisição depois do deploy
+// Colunas novas de processos (criadas na primeira requisição depois do deploy): localizacao (origem, padrão DF) e prevencao (possível prevenção apontada)
 let tabLoc = null;
+const COLUNAS_PROC = [['localizacao', "TEXT NOT NULL DEFAULT 'DF'"], ['prevencao', 'TEXT']];
 const garanteLocal = db => tabLoc ||= (async () => {
-  const tem = async () => (await db.prepare('PRAGMA table_info(processos)').all()).results.some(x => x.name === 'localizacao');
-  if (await tem()) return;
-  try { await db.prepare("ALTER TABLE processos ADD COLUMN localizacao TEXT NOT NULL DEFAULT 'DF'").run(); } catch (e) { if (!(await tem())) throw e; }
+  const tem = async () => new Set((await db.prepare('PRAGMA table_info(processos)').all()).results.map(x => x.name));
+  for (const [col, def] of COLUNAS_PROC) {
+    if ((await tem()).has(col)) continue;
+    try { await db.prepare(`ALTER TABLE processos ADD COLUMN ${col} ${def}`).run(); } catch (e) { if (!(await tem()).has(col)) throw e; }
+  }
 })().catch(e => { tabLoc = null; throw e; });
 const garanteNotif = db => tabNotif ||= db.prepare('CREATE TABLE IF NOT EXISTS notif(discord_id TEXT PRIMARY KEY, ate TEXT NOT NULL)').run().catch(e => { tabNotif = null; throw e; });
 function condNotif(u) {
@@ -385,7 +391,7 @@ app.get('/processo/:n', async c => {
   if (!p) return pagina(c, 'Processo não encontrado', 'Processo', html`<div class="cd">Processo não encontrado.</div>`, 404);
   const ver = podeVer(u, p), titulo = PROC(p);
   let lib0 = null;
-  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${quandoRp(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
+  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${quandoRp(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${p.relator ? MIN(p.relator) : html`<i>a distribuir</i>`}</div>${pendentePrev(p, u)}${extra}</div>`;
   const OPC = { h1: '', crumb: titulo };
   if (!ver) return pagina(c, titulo, 'Processo', html`${topo()}<div class="cd"><h2>Processo em ${p.sigilo === 'absoluto' ? 'sigilo absoluto' : 'segredo de justiça'}</h2><p>O conteúdo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p></div>`, 200, OPC);
   const partes = (await db.prepare('SELECT * FROM partes WHERE processo_id=? ORDER BY id').bind(p.id).all()).results;
@@ -565,7 +571,7 @@ app.get('/meus', async c => {
 
 // ---------- Protocolo ----------
 // Formulário único: usado pelo advogado (/protocolar) e pela administração para protocolar como PGR, AGU etc. (/admin/protocolar)
-const formProtocolo = ({ action, perfis, rotulo, autor = '' }) => html`<form method="post" action="${action}" data-polos="${POLOS_JSON}"><div class="cd"><h2>1. Dados do processo</h2><div class="gr"><label>Classe${comboClasse()}</label><label>Assunto<input name="assunto" required></label><label>Localização (origem)<select name="localizacao">${opcoesLoc()}</select></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1">Sim</option></select></label></div></div><div class="cd"><h2>2. Partes</h2><div class="bx"><div data-polo-a><label><span data-lab-a>Requerente</span><input name="autor" value="${autor}"></label></div><div data-polo-p><label><span data-lab-p>Requerido</span><span class="fx"><input id="req"><button type="button" class="bs" id="addreq">Adicionar</button></span></label><div id="reqs" style="margin-bottom:12px"></div></div><label>${rotulo}<select name="perfil_id" data-autosel>${perfis.map(x => html`<option value="${x.id}" data-autor="${x.funcao ? x.funcao.toUpperCase() : ''}">${rotPerfil(x)}</option>`)}</select></label></div></div><div class="cd"><h2>3. Síntese dos fatos e pedido</h2>${rte('sintese', 'Síntese dos fatos')}${rte('pedido', 'Pedido')}</div><div class="cd"><h2>4. Documentos e provas</h2>${ANEXOS_UI}</div><div class="cd"><h2>5. Petição em texto (opcional)</h2>${rte('peticao', 'Petição')}<p class="nt">No processo, a petição aparece minimizada; o conteúdo abre ao clicar na movimentação.</p></div><button class="btn">Protocolar</button></form>`;
+const formProtocolo = ({ action, perfis, rotulo, autor = '' }) => html`<form method="post" action="${action}" data-polos="${POLOS_JSON}"><div class="cd"><h2>1. Dados do processo</h2><div class="gr"><label>Classe${comboClasse()}</label><label>Assunto<input name="assunto" required></label><label>Localização (origem)<select name="localizacao">${opcoesLoc()}</select></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1">Sim</option></select></label></div><div class="bx" style="margin-top:12px"><label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="prevencao" value="1" style="width:auto"> Marcar possível prevenção</label><label>Processo(s) com possível prevenção (opcional)<input name="prevencao_ref" maxlength="200" placeholder="Ex.: ADPF 01/DF"></label><p class="nt" style="margin:0">Se marcar, o processo <b>não é sorteado na hora</b>: fica aguardando distribuição e a administração analisa a prevenção. Reconhecida, o processo vai para o relator do processo prevento; afastada, é sorteado.</p></div></div><div class="cd"><h2>2. Partes</h2><div class="bx"><div data-polo-a><label><span data-lab-a>Requerente</span><input name="autor" value="${autor}"></label></div><div data-polo-p><label><span data-lab-p>Requerido</span><span class="fx"><input id="req"><button type="button" class="bs" id="addreq">Adicionar</button></span></label><div id="reqs" style="margin-bottom:12px"></div></div><label>${rotulo}<select name="perfil_id" data-autosel>${perfis.map(x => html`<option value="${x.id}" data-autor="${x.funcao ? x.funcao.toUpperCase() : ''}">${rotPerfil(x)}</option>`)}</select></label></div></div><div class="cd"><h2>3. Síntese dos fatos e pedido</h2>${rte('sintese', 'Síntese dos fatos')}${rte('pedido', 'Pedido')}</div><div class="cd"><h2>4. Documentos e provas</h2>${ANEXOS_UI}</div><div class="cd"><h2>5. Petição em texto (opcional)</h2>${rte('peticao', 'Petição')}<p class="nt">No processo, a petição aparece minimizada; o conteúdo abre ao clicar na movimentação.</p></div><button class="btn">Protocolar</button></form>`;
 app.get('/protocolar', c => {
   const u = c.get('u'); if (!u) return c.redirect('/login');
   if (u.pendente) return c.redirect('/cadastro');
@@ -586,9 +592,10 @@ async function autuar(c, perfil, b, adm) {
   if (rot.p && !reqs.length) return falha(c, `Informe ao menos um nome no polo passivo (${rot.p}).`);
   const anx = await anexosDe(c, b);
   // Sorteio do relator: ministros jogadores têm peso maior que os NPCs (ver /admin/sorteio)
-  const rel = await sorteiaRelator(c);
+  const prev = b.prevencao === '1', refPrev = txt(b.prevencao_ref, 200);
+  const rel = prev ? null : await sorteiaRelator(c);   // com possível prevenção marcada não há sorteio: a administração distribui
   const sint = limpa(b.sintese), ped = limpa(b.pedido || ''), pet = limpa(b.peticao || '');
-  const p = await db.prepare('INSERT INTO processos(numero,classe,assunto,sintese,pedido,liminar,sigilo,relator_id,perfil_id,autuado_em,localizacao) VALUES((SELECT COALESCE(MAX(numero),0)+1 FROM processos),?,?,?,?,?,?,?,?,?,?) RETURNING id,numero').bind(classe, assunto, sint, ped, b.liminar === '1' ? 1 : 0, 'segredo', rel ? rel.id : null, perfil.id, agora(), locDe(b.localizacao)).first();
+  const p = await db.prepare('INSERT INTO processos(numero,classe,assunto,sintese,pedido,liminar,sigilo,relator_id,perfil_id,autuado_em,localizacao,prevencao) VALUES((SELECT COALESCE(MAX(numero),0)+1 FROM processos),?,?,?,?,?,?,?,?,?,?,?) RETURNING id,numero').bind(classe, assunto, sint, ped, b.liminar === '1' ? 1 : 0, 'segredo', rel ? rel.id : null, perfil.id, agora(), locDe(b.localizacao), prev ? (refPrev || 'Sem processo indicado') : null).first();
   const conteudo = `<p><b>Síntese dos fatos</b></p>${sint}${ped ? '<p><b>Pedido</b></p>' + ped : ''}${pet ? '<p><b>Petição</b></p>' + pet : ''}`;
   const a1 = await db.prepare('INSERT INTO andamentos(processo_id,seq,quando,titulo,descricao,responsavel,conteudo) VALUES(?,1,?,?,?,?,?) RETURNING id').bind(p.id, agora(), 'JUNTADA DE PETIÇÃO INICIAL', null, RESP(perfil.nome, perfil.funcao || 'Advogado'), conteudo).first();
   await db.batch([
@@ -596,10 +603,14 @@ async function autuar(c, perfil, b, adm) {
     ...reqs.map(r => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'requerido', r)),
     ...salvaAnexos(db, a1.id, anx),
     mov(db, p.id, 'TRIAGEM CONCLUÍDA', 'Dados obrigatórios validados. Processo autuado sob segredo de justiça.', 'SISTEMA PJe'),
-    rel ? mov(db, p.id, 'DISTRIBUÍDO POR SORTEIO', 'Relator(a): ' + MIN(rel.nome) + '.', 'SISTEMA PJe') : mov(db, p.id, 'AGUARDANDO DISTRIBUIÇÃO', 'Não há ministros ativos para o sorteio.', 'SISTEMA PJe'),
+    prev ? mov(db, p.id, TIT_PREVENCAO, `Possível prevenção apontada pela parte${refPrev ? ': ' + refPrev : ''}. O processo será distribuído pela administração depois da análise da prevenção.`, 'SISTEMA PJe') : rel ? mov(db, p.id, 'DISTRIBUÍDO POR SORTEIO', 'Relator(a): ' + MIN(rel.nome) + '.', 'SISTEMA PJe') : mov(db, p.id, 'AGUARDANDO DISTRIBUIÇÃO', 'Não há ministros ativos para o sorteio.', 'SISTEMA PJe'),
     ...(rel ? [mov(db, p.id, 'CONCLUSOS AO(À) RELATOR(A)', null, 'SISTEMA PJe')] : []),
   ]);
-  if (adm) await log(c, 'protocolou como autoridade', `${classe} ${NUM(p.numero)} – ${perfil.funcao ? perfil.funcao + ': ' : ''}${perfil.nome}${rel ? ' (relator sorteado: ' + rel.nome + ')' : ''}`);
+  if (prev && !(c.get('u') && c.get('u').teste)) {
+    const av = await db.prepare('SELECT id FROM andamentos WHERE processo_id=? AND titulo=? ORDER BY id DESC LIMIT 1').bind(p.id, TIT_PREVENCAO).first();
+    try { if (av) await avisaPrevencao(db, c.env, p.id, av.id); } catch (e) { console.error('aviso-prevencao', e && e.message); }
+  }
+  if (adm) await log(c, 'protocolou como autoridade', `${classe} ${NUM(p.numero)} – ${perfil.funcao ? perfil.funcao + ': ' : ''}${perfil.nome}${rel ? ' (relator sorteado: ' + rel.nome + ')' : prev ? ' (possível prevenção: aguarda distribuição)' : ''}`);
   await logTeste(c, 'protocolou', `${classe} ${NUM(p.numero)}`);
   return volta(c, '/processo/' + p.numero, `Processo ${classe} ${NUM(p.numero)} protocolado.`);
 }
@@ -612,7 +623,7 @@ app.post('/protocolar', async c => {
 
 // ---------- Administração ----------
 const adm = async (c, next) => { const u = c.get('u'); if (u && u.admin) return next(); if (u && u.teste) return falha(c, 'Saia do modo de teste (botão no menu lateral) para acessar a administração.'); if (u && u.ehAdmin) return falha(c, 'Entre no modo administrativo pelo botão “Acesso administrativo” do menu lateral.'); return c.text('Acesso restrito à administração.', 403); };
-app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/excluir-processo', adm); app.use('/processo/:n/andamento/:id/nome', adm); app.use('/processo/:n/andamento/:id/discord', adm);
+app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/prevencao/*', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/excluir-processo', adm); app.use('/processo/:n/andamento/:id/nome', adm); app.use('/processo/:n/andamento/:id/discord', adm);
 // ---------- Modo de teste: o administrador vê o site como advogado ou ministro ----------
 const ADV_TESTE = 'teste-advogado';
 app.get('/admin/teste', async c => {
@@ -661,8 +672,9 @@ app.get('/admin', async c => {
   const db = c.env.DB, u = c.get('u');
   const n = await db.prepare("SELECT (SELECT COUNT(*) FROM processos) AS p, (SELECT COUNT(*) FROM processos WHERE situacao='Em andamento') AS a, (SELECT COUNT(*) FROM ministros) AS m, (SELECT COUNT(*) FROM perfis) AS v").first();
   const procs = (await db.prepare('SELECT p.*,m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id ORDER BY p.numero DESC LIMIT 20').all()).results;
+  const nPrev = (await db.prepare('SELECT COUNT(*) AS n FROM processos WHERE relator_id IS NULL AND prevencao IS NOT NULL').first()).n;
   return pagina(c, 'Administração', 'Painel administrativo', html`<div class="stats">${tile('pasta', n.p, 'Processos', '/pesquisa')}${tile('relogio', n.a, 'Em andamento', '/pesquisa')}${tile('gabinete', n.m, 'Ministros', '/admin/ministros')}${tile('usuarios', n.v, 'Perfis de advogado', '/admin/advogados')}</div>
-<div class="cd"><h2>Atalhos</h2><div class="acoes"><a class="btn" href="/admin/protocolar">${ico('nova')} Protocolar como autoridade</a><a class="bs" href="/admin/autoridades">${ico('escudo')} Autoridades e logins</a><a class="bs" href="/admin/sorteio">${ico('raio')} Sorteio de relator</a></div></div>
+<div class="cd"><h2>Atalhos</h2><div class="acoes"><a class="btn" href="/admin/protocolar">${ico('nova')} Protocolar como autoridade</a><a class="bs" href="/admin/autoridades">${ico('escudo')} Autoridades e logins</a><a class="bs" href="/admin/sorteio">${ico('raio')} Sorteio de relator</a><a class="${nPrev ? 'btn' : 'bs'}" href="/admin/distribuicao">${ico('raio')} Distribuições pendentes${nPrev ? ' (' + nPrev + ')' : ''}</a></div></div>
 <div class="cd"><h2>Processos recentes</h2>${procs.length ? tabelaProc(procs) : html`<p class="vazio">Nenhum processo ainda.</p>`}</div>
 <div class="cd"><h2>Backup</h2><p>Baixa todos os dados (processos, partes, andamentos, anexos, perfis, ministros, sessões virtuais, pautas, votos, liberações e log) num arquivo. Guarde-o em local seguro, principalmente antes de mudanças grandes. Dos arquivos enviados o backup traz só a lista (nome e tamanho); o conteúdo fica no banco de dados da Cloudflare.</p><a class="bs" href="/admin/backup">${ico('baixar')} Exportar backup</a></div>`, 200, { sub: 'Conectado como ' + u.nick + ' (Discord). Nas ações registradas no log, esta é a sua identidade administrativa.' });
 });
@@ -938,6 +950,57 @@ app.post('/processo/:n/andamento/:id/nome', async c => {
   await db.prepare('UPDATE andamentos SET titulo=? WHERE id=?').bind(novo, a.id).run();
   await log(c, 'corrigiu nome de movimentação', `${a.classe} ${NUM(a.numero)}: mov. ${a.seq}: “${a.titulo}” → “${novo}”`);
   return volta(c, '/processo/' + n, `Nome da movimentação ${a.seq} corrigido.`);
+});
+// ---------- Possível prevenção: distribuição feita pela administração ----------
+app.get('/admin/distribuicao', async c => {
+  const db = c.env.DB;
+  const pend = (await db.prepare("SELECT p.* FROM processos p WHERE p.relator_id IS NULL AND p.prevencao IS NOT NULL ORDER BY p.numero").all()).results;
+  const extra = String(await cfgGet(db, 'prevencao_avisar') || '');
+  const ids = String(c.env.ADMIN_IDS || '').split(',').map(x => x.trim()).filter(Boolean);
+  return pagina(c, 'Distribuições pendentes', 'Administração', html`<div class="cd"><h2>Processos aguardando distribuição por possível prevenção</h2>${pend.length ? html`<div class="sc"><table class="tp"><thead><tr><th>Processo</th><th>Assunto</th><th>Possível prevenção</th><th>Autuação</th><th>Ação</th></tr></thead><tbody>${pend.map(p => html`<tr><td class="tp-n"><a href="/processo/${p.numero}">${PROC(p)}</a></td><td>${p.assunto}</td><td>${p.prevencao}</td><td>${quandoRp(p.autuado_em)}</td><td><form method="post" action="/processo/${p.numero}/prevencao/reconhecer" class="acoes" style="align-items:end"><input name="prevento" type="number" min="1" required placeholder="nº do prevento" style="width:130px"><button class="btn">Reconhecer</button></form><form method="post" action="/processo/${p.numero}/prevencao/afastar" style="margin-top:4px"><button class="bs">Afastar e sortear</button></form></td></tr>`)}</tbody></table></div>` : html`<p class="vazio">Nenhum processo aguardando distribuição.</p>`}<p class="nt">Reconhecer a prevenção coloca automaticamente como relator(a) quem relata o processo prevento. Afastar a prevenção faz o sorteio normal (com a compensação de carga).</p></div>
+<div class="cd"><h2>Quem é avisado</h2><p>Cada protocolo com possível prevenção gera uma mensagem direta no Discord, enviada pelo bot, aos administradores do site (${ids.length} configurado(s)) e aos IDs extras abaixo.</p><form method="post" action="/admin/distribuicao/avisos"><label>IDs extras do Discord (separados por vírgula)<input name="ids" value="${extra}" maxlength="300" placeholder="ex.: 123456789012345678, 234567890123456789"></label><button class="btn" style="margin-top:8px">Salvar</button></form></div>`, 200, { h1: 'Distribuições pendentes' });
+});
+app.post('/admin/distribuicao/avisos', async c => {
+  const b = await c.req.parseBody(), ids = String(b.ids || '').split(/[,\s]+/).map(x => x.trim()).filter(Boolean);
+  if (ids.some(x => !/^\d{17,20}$/.test(x))) return falha(c, 'Os IDs do Discord têm só números (17 a 20 dígitos).');
+  await cfgSet(c.env.DB, 'prevencao_avisar', ids.join(',')).run();
+  await log(c, 'alterou os avisos de prevenção', ids.join(', ') || '(nenhum extra)');
+  return volta(c, '/admin/distribuicao', 'Avisos atualizados.');
+});
+app.post('/processo/:n/prevencao/reconhecer', async c => {
+  const db = c.env.DB, n = parseInt(c.req.param('n'), 10), b = await c.req.parseBody();
+  const p = await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first();
+  if (!p) return falha(c, 'Processo não encontrado.');
+  if (!aguardaPrev(p)) return falha(c, 'Este processo não está aguardando distribuição por prevenção.');
+  const nv = parseInt(b.prevento, 10), pv = nv ? await db.prepare('SELECT p.*, m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id WHERE p.numero=?').bind(nv).first() : null;
+  if (!pv) return falha(c, 'Informe o número de um processo existente como prevento.');
+  if (pv.id === p.id) return falha(c, 'O processo não pode ser prevento de si mesmo.');
+  if (!pv.relator_id) return falha(c, `O processo ${PROC(pv)} ainda não tem relator(a); distribua-o primeiro.`);
+  const r = await db.prepare('UPDATE processos SET relator_id=? WHERE id=? AND relator_id IS NULL').bind(pv.relator_id, p.id).run();
+  if (r.meta && r.meta.changes === 0) return falha(c, 'O processo já foi distribuído por outra pessoa.');
+  await db.batch([
+    mov(db, p.id, 'DISTRIBUÍDO POR PREVENÇÃO', `Relator(a): ${MIN(pv.relator)}, por prevenção ao processo ${PROC(pv)}.`, 'SISTEMA PJe'),
+    mov(db, p.id, 'CONCLUSOS AO(À) RELATOR(A)', null, 'SISTEMA PJe'),
+  ]);
+  await log(c, 'reconheceu prevenção', `${p.classe} ${NUM(p.numero)} → prevento ${PROC(pv)}; relator(a): ${pv.relator}`);
+  return volta(c, '/processo/' + n, 'Prevenção reconhecida: o processo foi distribuído ao(à) relator(a) do prevento.');
+});
+app.post('/processo/:n/prevencao/afastar', async c => {
+  const db = c.env.DB, n = parseInt(c.req.param('n'), 10);
+  const p = await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first();
+  if (!p) return falha(c, 'Processo não encontrado.');
+  if (!aguardaPrev(p)) return falha(c, 'Este processo não está aguardando distribuição por prevenção.');
+  const rel = await sorteiaRelator(c);
+  if (!rel) return falha(c, 'Não há ministros ativos para o sorteio.');
+  const r = await db.prepare('UPDATE processos SET relator_id=? WHERE id=? AND relator_id IS NULL').bind(rel.id, p.id).run();
+  if (r.meta && r.meta.changes === 0) return falha(c, 'O processo já foi distribuído por outra pessoa.');
+  await db.batch([
+    mov(db, p.id, 'PREVENÇÃO AFASTADA', 'A administração afastou a possível prevenção; o processo segue para sorteio.', 'SISTEMA PJe'),
+    mov(db, p.id, 'DISTRIBUÍDO POR SORTEIO', 'Relator(a): ' + MIN(rel.nome) + '.', 'SISTEMA PJe'),
+    mov(db, p.id, 'CONCLUSOS AO(À) RELATOR(A)', null, 'SISTEMA PJe'),
+  ]);
+  await log(c, 'afastou prevenção', `${p.classe} ${NUM(p.numero)} → sorteado: ${rel.nome}`);
+  return volta(c, '/processo/' + n, 'Prevenção afastada: processo sorteado.');
 });
 app.post('/processo/:n/redistribuir', async c => {
   const db = c.env.DB, n = parseInt(c.req.param('n'), 10), b = await c.req.parseBody();

@@ -26,7 +26,7 @@ const ATRASO_MS = 3 * 60e3, MAX_TENT = 5, VALE_MS = 3 * 864e5, LOTE = 20;
 const agoraIso = () => new Date().toISOString();
 const DELIB = /^(DESPACHO|DECIS|EXTIN|AC[OÓ]RD|SENTEN|REFEREND|JULGADO|TR[ÂA]NSITO|BAIXA)/i;
 export const TIPO_ATO = DELIB;
-export const tipoDe = t => { t = String(t || ''); return /^TRIAGEM CONCLU/i.test(t) ? 'autuacao' : /^JUNTADA DE PETI[CÇ][AÃ]O INICIAL/i.test(t) ? 'peticao' : /^(DISTRIBU[IÍ]DO POR SORTEIO|REDISTRIBU[IÍ]DO)/i.test(t) ? 'distribuicao' : DELIB.test(t) ? 'ato' : t.trim() ? 'movimento' : null; };   // 'movimento': qualquer outra movimentação (manifestações, juntadas, conclusos…): o processo sai completo
+export const tipoDe = t => { t = String(t || ''); return /^TRIAGEM CONCLU/i.test(t) ? 'autuacao' : /^JUNTADA DE PETI[CÇ][AÃ]O INICIAL/i.test(t) ? 'peticao' : /^(DISTRIBU[IÍ]DO POR (SORTEIO|PREVEN[CÇ][AÃ]O)|REDISTRIBU[IÍ]DO)/i.test(t) ? 'distribuicao' : DELIB.test(t) ? 'ato' : t.trim() ? 'movimento' : null; };   // 'movimento': qualquer outra movimentação (manifestações, juntadas, conclusos…): o processo sai completo
 
 let pronto;
 export const garantePub = db => pronto ||= (async () => {

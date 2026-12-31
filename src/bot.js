@@ -68,6 +68,7 @@ export function mensagem(item, site) {
   const proc = `${item.classe} ${NUM(item.numero)}`;
   const url = site ? `${site}/processo/${item.numero}` : undefined;
   const assunto = limpaMd(item.assunto).slice(0, 160);
+  if (item.tipo === 'prevencao') return { embeds: [{ title: '🔗 Possível prevenção: distribuição pendente', description: `**${proc}** — ${assunto}\nA parte marcou possível prevenção${item.prev && item.prev !== 'Sem processo indicado' ? ' (' + limpaMd(item.prev).slice(0, 120) + ')' : ''}. O processo **não foi sorteado** e aguarda a sua análise: reconheça a prevenção (vai para o relator do prevento) ou afaste-a (sorteio).`, url: site ? `${site}/admin/distribuicao` : undefined, color: 0xe65100, footer: { text: 'PJe-STF RP' } }] };
   if (item.tipo === 'concluso') return { embeds: [{ title: '⚖️ Processo concluso a Vossa Excelência', description: `**${proc}** — ${assunto}\nO processo foi concluso para a sua decisão.`, url, color: 0x1b5e20, footer: { text: 'PJe-STF RP' } }] };
   return { embeds: [{ title: `📄 Novo(a) ${capital(item.titulo).toLowerCase()} no seu processo`, description: `**${proc}** — ${assunto}\n${item.rel ? limpaMd(MIN(item.rel)) : 'O(a) relator(a)'} publicou ${/^DESPACHO/.test(item.titulo) ? 'um despacho' : 'uma ' + capital(item.titulo).toLowerCase()} nos autos.`, url, color: 0x1b5e20, footer: { text: 'PJe-STF RP' } }] };
 }
@@ -105,7 +106,7 @@ export async function entregaFila(env, site) {
   if (!env.DISCORD_BOT_TOKEN) return { enviados: 0 };
   let enviados = 0;
   const agora = agoraIso();
-  const itens = (await db.prepare(`SELECT f.*, p.classe, p.numero, p.assunto, a.titulo, m.nome AS rel FROM fila_dm f JOIN processos p ON p.id=f.processo_id JOIN andamentos a ON a.id=f.andamento_id LEFT JOIN ministros m ON m.id=p.relator_id WHERE f.estado='pend' AND f.proximo<=? ORDER BY f.id LIMIT ${LOTE}`).bind(agora).all()).results;
+  const itens = (await db.prepare(`SELECT f.*, p.classe, p.numero, p.assunto, a.titulo, p.prevencao AS prev, m.nome AS rel FROM fila_dm f JOIN processos p ON p.id=f.processo_id JOIN andamentos a ON a.id=f.andamento_id LEFT JOIN ministros m ON m.id=p.relator_id WHERE f.estado='pend' AND f.proximo<=? ORDER BY f.id LIMIT ${LOTE}`).bind(agora).all()).results;
   for (const it of itens) {
     // reserva o item (se outra execução pegou antes, pula)
     const res = await db.prepare("UPDATE fila_dm SET proximo=? WHERE id=? AND estado='pend' AND proximo<=?").bind(new Date(Date.now() + 120e3).toISOString(), it.id, agora).run();
@@ -245,4 +246,14 @@ ${diag.membro === true ? html`<p><b>✔ Sua conta está nesse servidor.</b></p>`
 <ul>${res.map(x => html`<li>${x.ok ? '✔' : '✘'} <b>${x.nome || 'Sem cadastro no site'}</b> (${x.id})${x.ok ? '' : html` — ${x.erro}`}</li>`)}</ul></div>`;
     return telaBot(c, { resultado, form: falhas.length ? { ids: falhas.map(x => x.id).join(' '), titulo: form.titulo, texto } : {} });
   });
+}
+
+// Aviso aos administradores (ADMIN_IDS + ids extras em config "prevencao_avisar") de que há processo com possível prevenção aguardando distribuição
+export async function avisaPrevencao(db, env, processoId, andamentoId) {
+  await garanteBot(db);
+  const extra = String(await cfgGet(db, 'prevencao_avisar') || '');
+  const ids = [...new Set(`${env.ADMIN_IDS || ''},${extra}`.split(/[,\s]+/).map(x => x.trim()).filter(temDiscord))];
+  if (!ids.length) return 0;
+  await db.batch(ids.map(id => db.prepare('INSERT OR IGNORE INTO fila_dm(discord_id,tipo,processo_id,andamento_id,criado,proximo) VALUES(?,?,?,?,?,?)').bind(id, 'prevencao', processoId, andamentoId, agoraIso(), agoraIso())));
+  return ids.length;
 }
