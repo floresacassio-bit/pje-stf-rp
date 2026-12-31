@@ -9,7 +9,7 @@ import { registraExportar, menuExportar } from './exportar.js';
 import { botDepois, garanteBot, cardDm, registraBot, entregaFila } from './bot.js';
 import { pubDepois, publica, registraPub, pubDoProcesso, celulaDiscord, apagaPostDiscord } from './publica.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
-import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, ehPGR, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt } from './layout.js';
+import { pagina, tag, rte, sigiloTag, MIN, NUM, RESP, respHtml, funcaoMin, ehPGR, FUNCOES, CLASSES, classeInfo, nomeClasse, polosDe, POLOS_JSON, comboClasse, ico, papel, oabOk, oabNorm, oabTxt, PROC, locDe } from './layout.js';
 
 const app = new Hono();
 const arr = v => v == null ? [] : Array.isArray(v) ? v : [v];
@@ -122,6 +122,13 @@ const etiquetas = p => html`${p.liminar ? tag('LIMINAR') : ''}${(p.etiquetas || 
 // ---------- Notificações: movimentações dos meus processos que não fui eu quem fez ----------
 const corte30 = () => new Date(Date.now() - 30 * 864e5).toISOString();
 let tabNotif;
+// Coluna "localizacao" (origem do processo, padrão DF): criada na primeira requisição depois do deploy
+let tabLoc = null;
+const garanteLocal = db => tabLoc ||= (async () => {
+  const tem = async () => (await db.prepare('PRAGMA table_info(processos)').all()).results.some(x => x.name === 'localizacao');
+  if (await tem()) return;
+  try { await db.prepare("ALTER TABLE processos ADD COLUMN localizacao TEXT NOT NULL DEFAULT 'DF'").run(); } catch (e) { if (!(await tem())) throw e; }
+})().catch(e => { tabLoc = null; throw e; });
 const garanteNotif = db => tabNotif ||= db.prepare('CREATE TABLE IF NOT EXISTS notif(discord_id TEXT PRIMARY KEY, ate TEXT NOT NULL)').run().catch(e => { tabNotif = null; throw e; });
 function condNotif(u) {
   const ids = u.perfis.map(x => x.id), mid = u.ministro ? u.ministro.id : -1;
@@ -142,7 +149,7 @@ async function limiteLeitura(db, u) {
 }
 async function movimentos(db, u, limite) {
   const q = condNotif(u); if (!q) return [];
-  return (await db.prepare(`SELECT a.*,p.classe,p.numero FROM andamentos a JOIN processos p ON p.id=a.processo_id WHERE ${q.sql} AND a.quando > ? ORDER BY a.quando DESC, a.id DESC LIMIT ${limite}`).bind(...q.b, corte30()).all()).results;
+  return (await db.prepare(`SELECT a.*,p.classe,p.numero,p.localizacao FROM andamentos a JOIN processos p ON p.id=a.processo_id WHERE ${q.sql} AND a.quando > ? ORDER BY a.quando DESC, a.id DESC LIMIT ${limite}`).bind(...q.b, corte30()).all()).results;
 }
 const meusProcessos = async (db, u) => {
   const ids = u.perfis.map(x => x.id), mid = u.ministro ? u.ministro.id : -1;
@@ -158,6 +165,7 @@ app.use('*', async (c, next) => {
   if (c.req.method === 'POST') { const o = c.req.header('origin'); if (!o || new URL(o).host !== url.host) return c.text('Requisição recusada.', 403); }
   await garanteInst(c.env.DB);
   await garanteBot(c.env.DB);
+  await garanteLocal(c.env.DB);
   const tok = getCookie(c, 'sid'); let s = tok && c.env.SESSION_SECRET && !url.pathname.startsWith('/foto/') ? await confere(tok, c.env.SESSION_SECRET) : null;
   // Sessão de acesso institucional (login e senha): vale só enquanto o acesso estiver ativo, com a mesma versão (trocar a senha derruba as sessões)
   if (s && s.inst) { const ok = await c.env.DB.prepare('SELECT 1 FROM institucionais i JOIN perfis p ON p.id=i.perfil_id WHERE i.perfil_id=? AND i.ativo=1 AND i.ver=? AND p.discord_id=?').bind(s.inst, s.ver, s.id).first(); if (!ok) s = null; }
@@ -317,7 +325,7 @@ app.post('/cadastro', async c => {
 // Nomes em letras simples (Min. Sabrina Odebrecht), com de/da/do/e em minúsculas
 const nomeSimples = t => String(t || '').toLowerCase().replace(/(^|[\s.(\-/])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Da|Do|Das|Dos|E)(?= )/g, x => x.toLowerCase());
 // Lista de processos no estilo do STF: cabeçalho e linhas só com fios finos, texto simples, link só em verde, sem sublinhado
-const tabelaProc = rows => html`<div class="sc"><table class="tp"><thead><tr><th>Processo</th><th>Assunto</th><th>Relator(a)</th><th>Autuação</th><th>Situação</th></tr></thead><tbody>${rows.map(p => html`<tr><td class="tp-n"><a href="/processo/${p.numero}">${p.classe} ${NUM(p.numero)}</a></td><td class="tp-a">${p.sigilo === 'publico' ? p.assunto : 'Conteúdo restrito'}</td><td data-l="Relator(a)">${nomeSimples(MIN(p.relator))}</td><td data-l="Autuação">${quandoRp(p.autuado_em)}</td><td class="tp-s">${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}</td></tr>`)}</tbody></table></div>`;
+const tabelaProc = rows => html`<div class="sc"><table class="tp"><thead><tr><th>Processo</th><th>Assunto</th><th>Relator(a)</th><th>Autuação</th><th>Situação</th></tr></thead><tbody>${rows.map(p => html`<tr><td class="tp-n"><a href="/processo/${p.numero}">${PROC(p)}</a></td><td class="tp-a">${p.sigilo === 'publico' ? p.assunto : 'Conteúdo restrito'}</td><td data-l="Relator(a)">${nomeSimples(MIN(p.relator))}</td><td data-l="Autuação">${quandoRp(p.autuado_em)}</td><td class="tp-s">${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}</td></tr>`)}</tbody></table></div>`;
 async function pesquisa(c) {
   const tipo = c.req.query('tipo') || 'classe_numero', classe = c.req.query('classe') || '', q = txt(c.req.query('q'), 100);
   const w = [], b = [];
@@ -334,7 +342,7 @@ async function pesquisa(c) {
 app.get('/pesquisa', pesquisa);
 
 const tile = (ic, n, rot, href, alerta) => html`<a class="sx ${alerta ? 'al' : ''}" href="${href}">${ico(ic)}<span><b>${n}</b><small>${rot}</small></span></a>`;
-const itemMov = (a, nv) => html`<div class="nf ${nv ? 'nv' : ''}"><span class="nd" aria-hidden="true"></span><div class="nx"><a href="/processo/${a.numero}"><b>${a.classe} ${NUM(a.numero)}</b></a> <span class="ev">${a.titulo}</span>${a.descricao ? html`<div>${a.descricao}</div>` : ''}<small class="fn">${fmt(a.quando)} · ${String(a.responsavel).split('|')[0]}${nv ? ' · nova' : ''}</small></div></div>`;
+const itemMov = (a, nv) => html`<div class="nf ${nv ? 'nv' : ''}"><span class="nd" aria-hidden="true"></span><div class="nx"><a href="/processo/${a.numero}"><b>${PROC(a)}</b></a> <span class="ev">${a.titulo}</span>${a.descricao ? html`<div>${a.descricao}</div>` : ''}<small class="fn">${fmt(a.quando)} · ${String(a.responsavel).split('|')[0]}${nv ? ' · nova' : ''}</small></div></div>`;
 async function inicio(c) {
   const u = c.get('u'), db = c.env.DB, adv = u.perfis.length > 0, min = !!u.ministro;
   const rows = await meusProcessos(db, u), andamento = rows.filter(p => p.situacao === 'Em andamento');
@@ -371,7 +379,7 @@ app.get('/processo/:n', async c => {
   const db = c.env.DB, u = c.get('u'), n = parseInt(c.req.param('n'), 10);
   const p = await db.prepare('SELECT p.*,m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id WHERE p.numero=?').bind(n).first();
   if (!p) return pagina(c, 'Processo não encontrado', 'Processo', html`<div class="cd">Processo não encontrado.</div>`, 404);
-  const ver = podeVer(u, p), titulo = `${p.classe} ${NUM(p.numero)}`;
+  const ver = podeVer(u, p), titulo = PROC(p);
   let lib0 = null;
   const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${quandoRp(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${MIN(p.relator)}</div>${extra}</div>`;
   const OPC = { h1: '', crumb: titulo };
@@ -419,7 +427,7 @@ async function painelAdminProcesso(db, p, partes) {
   const rot = rotulosDe(p.classe);
   const habs = (await db.prepare('SELECT h.id AS hid, x.nome, x.oab, i.funcao FROM habilitacoes h JOIN perfis x ON x.id=h.perfil_id LEFT JOIN institucionais i ON i.perfil_id=x.id WHERE h.processo_id=? ORDER BY h.id').bind(p.id).all()).results;
   const cand = (await db.prepare('SELECT x.id, x.nome, x.oab, i.funcao FROM perfis x LEFT JOIN institucionais i ON i.perfil_id=x.id WHERE x.id!=COALESCE(?,0) AND x.id NOT IN (SELECT perfil_id FROM habilitacoes WHERE processo_id=?) ORDER BY i.funcao IS NULL, i.funcao, x.nome').bind(p.perfil_id, p.id).all()).results;
-  return html`<details class="cd mm"><summary>Retificar dados (administração)</summary><form method="post" action="/processo/${p.numero}/retificar" data-polos="${POLOS_JSON}" style="margin-top:12px"><div class="bx"><label>Classe${comboClasse({ valor: p.classe })}</label><label>Assunto<input name="assunto" value="${p.assunto}"></label><div data-polo-a><label><span data-lab-a>${rot.a || 'Requerente'}</span> – um por linha<textarea name="autores" rows="2">${ls('autor')}</textarea></label></div><div data-polo-p><label><span data-lab-p>${rot.p || 'Requerido'}</span> – um por linha<textarea name="requeridos" rows="2">${ls('requerido')}</textarea></label></div><label>Etiquetas (separadas por vírgula, ex.: RÉU PRESO)<input name="etiquetas" value="${p.etiquetas}"></label><label>Situação<select name="situacao">${SITUACOES.map(x => html`<option ${x === p.situacao ? 'selected' : ''}>${x}</option>`)}</select></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1" ${p.liminar ? 'selected' : ''}>Sim</option></select></label></div>${rte('sintese', 'Síntese dos fatos', p.sintese)}${rte('pedido', 'Pedido', p.pedido)}<button class="btn">Salvar retificação</button></form></details><details class="cd mm"><summary>Redistribuir (administração)</summary><form class="il" method="post" action="/processo/${p.numero}/redistribuir" style="margin-top:12px"><select name="ministro" aria-label="Novo relator">${mins.map(m => html`<option value="${m.id}">${MIN(m.nome)}</option>`)}</select><input name="justificativa" placeholder="Justificativa" aria-label="Justificativa" required style="min-width:280px"><button class="bs">Redistribuir</button></form></details><details class="cd mm"><summary>Habilitar autoridade ou advogado (administração)</summary><p class="nt" style="margin-top:12px">Quem for habilitado passa a ver o processo, recebe as notificações e pode peticionar nele (por exemplo, o PGR para emitir parecer e a AGU para defender a norma impugnada).</p>${habs.length ? html`<div style="margin:0 0 12px">${habs.map(h => html`<form class="il" method="post" action="/processo/${p.numero}/habilitacao/${h.hid}/remover"><span>${rotPerfil(h)}</span><button class="bl">Remover habilitação</button></form>`)}</div>` : ''}${cand.length ? html`<form class="il" method="post" action="/processo/${p.numero}/habilitar"><select name="perfil_id" aria-label="Quem habilitar">${cand.map(x => html`<option value="${x.id}">${rotPerfil(x)}</option>`)}</select><button class="bs">Habilitar</button></form>` : html`<p class="vazio">Não há mais perfis a habilitar.</p>`}</details>`;
+  return html`<details class="cd mm"><summary>Retificar dados (administração)</summary><form method="post" action="/processo/${p.numero}/retificar" data-polos="${POLOS_JSON}" style="margin-top:12px"><div class="bx"><label>Classe${comboClasse({ valor: p.classe })}</label><label>Assunto<input name="assunto" value="${p.assunto}"></label><label>Localização (origem, depois do número: ${p.classe} ${NUM(p.numero)}/DF)<input name="localizacao" value="${p.localizacao || 'DF'}" maxlength="12" style="text-transform:uppercase"></label><div data-polo-a><label><span data-lab-a>${rot.a || 'Requerente'}</span> – um por linha<textarea name="autores" rows="2">${ls('autor')}</textarea></label></div><div data-polo-p><label><span data-lab-p>${rot.p || 'Requerido'}</span> – um por linha<textarea name="requeridos" rows="2">${ls('requerido')}</textarea></label></div><label>Etiquetas (separadas por vírgula, ex.: RÉU PRESO)<input name="etiquetas" value="${p.etiquetas}"></label><label>Situação<select name="situacao">${SITUACOES.map(x => html`<option ${x === p.situacao ? 'selected' : ''}>${x}</option>`)}</select></label><label>Pedido de liminar<select name="liminar"><option value="0">Não</option><option value="1" ${p.liminar ? 'selected' : ''}>Sim</option></select></label></div>${rte('sintese', 'Síntese dos fatos', p.sintese)}${rte('pedido', 'Pedido', p.pedido)}<button class="btn">Salvar retificação</button></form></details><details class="cd mm"><summary>Redistribuir (administração)</summary><form class="il" method="post" action="/processo/${p.numero}/redistribuir" style="margin-top:12px"><select name="ministro" aria-label="Novo relator">${mins.map(m => html`<option value="${m.id}">${MIN(m.nome)}</option>`)}</select><input name="justificativa" placeholder="Justificativa" aria-label="Justificativa" required style="min-width:280px"><button class="bs">Redistribuir</button></form></details><details class="cd mm"><summary>Habilitar autoridade ou advogado (administração)</summary><p class="nt" style="margin-top:12px">Quem for habilitado passa a ver o processo, recebe as notificações e pode peticionar nele (por exemplo, o PGR para emitir parecer e a AGU para defender a norma impugnada).</p>${habs.length ? html`<div style="margin:0 0 12px">${habs.map(h => html`<form class="il" method="post" action="/processo/${p.numero}/habilitacao/${h.hid}/remover"><span>${rotPerfil(h)}</span><button class="bl">Remover habilitação</button></form>`)}</div>` : ''}${cand.length ? html`<form class="il" method="post" action="/processo/${p.numero}/habilitar"><select name="perfil_id" aria-label="Quem habilitar">${cand.map(x => html`<option value="${x.id}">${rotPerfil(x)}</option>`)}</select><button class="bs">Habilitar</button></form>` : html`<p class="vazio">Não há mais perfis a habilitar.</p>`}</details>`;
 }
 app.post('/processo/:n/sigilo', async c => {
   const u = c.get('u'), db = c.env.DB, n = parseInt(c.req.param('n'), 10);
@@ -856,7 +864,7 @@ app.post('/processo/:n/retificar', async c => {
   const linhas = s => String(s || '').split('\n').map(x => up(x, 200)).filter(Boolean);
   const classe = classeDe(b, p.classe), sit = SITUACOES.includes(b.situacao) ? b.situacao : p.situacao;
   await db.batch([
-    db.prepare('UPDATE processos SET classe=?,assunto=?,sintese=?,pedido=?,liminar=?,etiquetas=?,situacao=? WHERE id=?').bind(classe, txt(b.assunto, 200) || p.assunto, limpa(b.sintese || ''), limpa(b.pedido || ''), b.liminar === '1' ? 1 : 0, txt(b.etiquetas, 200), sit, p.id),
+    db.prepare('UPDATE processos SET classe=?,assunto=?,sintese=?,pedido=?,liminar=?,etiquetas=?,situacao=?,localizacao=? WHERE id=?').bind(classe, txt(b.assunto, 200) || p.assunto, limpa(b.sintese || ''), limpa(b.pedido || ''), b.liminar === '1' ? 1 : 0, txt(b.etiquetas, 200), sit, b.localizacao === undefined ? (p.localizacao || 'DF') : locDe(b.localizacao), p.id),
     db.prepare('DELETE FROM partes WHERE processo_id=?').bind(p.id),
     ...(rotulosDe(classe).a ? linhas(b.autores) : []).map(x => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'autor', x)),
     ...(rotulosDe(classe).p ? linhas(b.requeridos) : []).map(x => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'requerido', x)),
