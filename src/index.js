@@ -1,3 +1,4 @@
+import { calculaPesos, cargasRecentes, FATOR_PADRAO, DIAS_PADRAO, DEGRAUS_MAX } from './sorteio.js';
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { dataRP } from '../public/tempo.js';
@@ -61,16 +62,19 @@ async function carregaHab(db, u) {
 }
 // Pesos do sorteio de relator: jogador x NPC. Ordem: tela /admin/sorteio (banco) > variáveis PESO_JOGADOR / PESO_NPC > padrão 10 e 1
 async function pesosSorteio(c) {
-  const m = Object.fromEntries((await c.env.DB.prepare("SELECT chave,valor FROM config WHERE chave IN ('peso_jogador','peso_npc')").all()).results.map(r => [r.chave, r.valor]));
+  const m = Object.fromEntries((await c.env.DB.prepare("SELECT chave,valor FROM config WHERE chave IN ('peso_jogador','peso_npc','sorteio_fator','sorteio_dias')").all()).results.map(r => [r.chave, r.valor]));
   const n = (...vs) => { for (const x of vs) { const k = parseFloat(x); if (Number.isFinite(k) && k >= 0) return k; } return null; };
-  return { jogador: n(m.peso_jogador, c.env.PESO_JOGADOR) ?? 10, npc: n(m.peso_npc, c.env.PESO_NPC) ?? 1 };
+  const f = n(m.sorteio_fator), d = n(m.sorteio_dias);
+  return { jogador: n(m.peso_jogador, c.env.PESO_JOGADOR) ?? 10, npc: n(m.peso_npc, c.env.PESO_NPC) ?? 1, fator: f > 0 && f <= 1 ? f : FATOR_PADRAO, dias: d >= 1 ? d : DIAS_PADRAO };
 }
 const pesoDe = (m, p) => m.tipo === 'jogador' ? p.jogador : p.npc;
+// Peso de cada ativo já com a compensação de carga entre jogadores (NPC fixo)
+async function pesosEfetivos(c, mins, p) { return calculaPesos(mins, await cargasRecentes(c.env.DB, p.dias), p, p.fator); }
 async function sorteiaRelator(c) {
   const mins = (await c.env.DB.prepare("SELECT * FROM ministros WHERE status='ativo'").all()).results;
   if (!mins.length) return null;
-  const p = await pesosSorteio(c);
-  return sorteiaPeso(mins, m => pesoDe(m, p));
+  const p = await pesosSorteio(c), ef = await pesosEfetivos(c, mins, p);
+  return sorteiaPeso(mins, m => ef.get(m.id).peso);
 }
 const loginNorm = v => { const l = String(v || '').trim().toLowerCase(); return /^[a-z0-9][a-z0-9._-]{1,29}$/.test(l) ? l : ''; };
 const novaCredencial = async () => { const senha = senhaAleatoria(), salt = novoSalt(); return { senha, salt, hash: await hashSenha(senha, salt) }; };
@@ -783,21 +787,23 @@ app.post('/processo/:n/habilitacao/:id/remover', async c => {
 app.get('/admin/sorteio', async c => {
   const db = c.env.DB, p = await pesosSorteio(c);
   const mins = (await db.prepare('SELECT * FROM ministros ORDER BY presidente DESC, nome').all()).results;
-  const ativos = mins.filter(m => m.status === 'ativo'), tot = ativos.reduce((s, m) => s + pesoDe(m, p), 0);
-  const pct = m => m.status !== 'ativo' ? '–' : (tot > 0 ? pesoDe(m, p) / tot * 100 : 100 / ativos.length).toFixed(1).replace('.', ',') + '%';
+  const ef = await pesosEfetivos(c, mins, p), ativos = mins.filter(m => m.status === 'ativo'), tot = ativos.reduce((s, m) => s + ef.get(m.id).peso, 0);
+  const pct = m => m.status !== 'ativo' ? '–' : (tot > 0 ? ef.get(m.id).peso / tot * 100 : 100 / ativos.length).toFixed(1).replace('.', ',') + '%';
   const npcComDiscord = mins.filter(m => m.tipo !== 'jogador' && m.discord_id), jogSemDiscord = mins.filter(m => m.tipo === 'jogador' && !m.discord_id);
   const nj = ativos.filter(m => m.tipo === 'jogador').length, nn = ativos.length - nj;
-  return pagina(c, 'Sorteio de relator', 'Sorteio de relator', html`<div class="cd"><h2>Pesos do sorteio</h2><p>Cada ação nova é distribuída por sorteio entre os ministros com status <b>ativo</b>. O ministro <b>jogador</b> entra no sorteio com o peso abaixo e o <b>NPC</b> com o outro. A chance de cada um é o peso dele dividido pela soma dos pesos. Com 10 e 1, um jogador tem 10 vezes a chance de cada NPC. Peso 0 tira o grupo do sorteio (só vale se o outro grupo tiver peso e ministros ativos).</p><form class="il" method="post" action="/admin/sorteio"><label style="margin:0">Peso de cada ministro jogador<input name="peso_jogador" type="number" min="0" max="1000" step="any" value="${p.jogador}" required style="max-width:120px"></label><label style="margin:0">Peso de cada ministro NPC<input name="peso_npc" type="number" min="0" max="1000" step="any" value="${p.npc}" required style="max-width:120px"></label><button class="btn">Salvar pesos</button></form><p class="nt">Ativos hoje: ${nj} jogador(es) e ${nn} NPC(s). Chance de o processo cair com algum jogador: <b>${nj && tot > 0 ? (ativos.filter(m => m.tipo === 'jogador').reduce((s, m) => s + pesoDe(m, p), 0) / tot * 100).toFixed(1).replace('.', ',') + '%' : '0%'}</b>.</p></div>
-<div class="cd"><h2>Chance de cada ministro</h2><div class="sc"><table><tr><th>Ministro</th><th>Tipo</th><th>Status</th><th>Peso</th><th>Chance por processo novo</th></tr>${mins.map((m, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${MIN(m.nome)} ${m.presidente ? tag('PRESIDENTE', 'b') : ''}</td><td>${m.tipo === 'jogador' ? 'Jogador' : 'NPC'}</td><td>${m.status}</td><td>${m.status === 'ativo' ? pesoDe(m, p) : '–'}</td><td><b>${pct(m)}</b></td></tr>`)}</table></div><p class="nt">Só quem está <b>ativo</b> entra no sorteio. Ausente, impedido ou vago ficam de fora. A redistribuição manual (na página do processo) não muda.</p></div>
-${npcComDiscord.length || jogSemDiscord.length ? html`<div class="cd"><h2>Conferir cadastro</h2>${npcComDiscord.length ? html`<p class="nt">Estes ministros têm ID do Discord mas estão como <b>NPC</b>, então têm peso de NPC: ${npcComDiscord.map(m => MIN(m.nome)).join(', ')}. Se forem jogadores, cadastre-os como Jogador em <a href="/admin/ministros">Ministros</a>.</p>` : ''}${jogSemDiscord.length ? html`<p class="nt">Estes estão como <b>Jogador</b> mas sem ID do Discord (não conseguem entrar no site): ${jogSemDiscord.map(m => MIN(m.nome)).join(', ')}.</p>` : ''}</div>` : ''}`, 200, { sub: 'Os ministros jogadores têm muito mais chance de ser sorteados que os NPCs.' });
+  return pagina(c, 'Sorteio de relator', 'Sorteio de relator', html`<div class="cd"><h2>Pesos do sorteio</h2><p>Cada ação nova é distribuída por sorteio entre os ministros com status <b>ativo</b>. O ministro <b>jogador</b> entra no sorteio com o peso abaixo e o <b>NPC</b> com o outro. A chance de cada um é o peso dele dividido pela soma dos pesos. Com 10 e 1, um jogador tem 10 vezes a chance de cada NPC. Peso 0 tira o grupo do sorteio (só vale se o outro grupo tiver peso e ministros ativos).</p><form class="il" method="post" action="/admin/sorteio"><label style="margin:0">Peso de cada ministro jogador<input name="peso_jogador" type="number" min="0" max="1000" step="any" value="${p.jogador}" required style="max-width:120px"></label><label style="margin:0">Peso de cada ministro NPC<input name="peso_npc" type="number" min="0" max="1000" step="any" value="${p.npc}" required style="max-width:120px"></label><label style="margin:0">Fator por processo a mais (jogadores)<input name="fator" type="number" min="0.1" max="1" step="0.05" value="${p.fator}" required style="max-width:100px"></label><label style="margin:0">Janela (dias reais)<input name="dias" type="number" min="1" max="90" step="1" value="${p.dias}" required style="max-width:90px"></label><button class="btn">Salvar</button></form><p class="nt"><b>Compensação de carga entre jogadores.</b> Para cada jogador conta-se quantos processos lhe foram distribuídos (ou redistribuídos) nos últimos <b>${p.dias} dias</b>. Cada processo a mais que o jogador mais leve multiplica o peso dele por <b>${String(p.fator).replace('.', ',')}</b> (no máximo ${DEGRAUS_MAX} degraus; fator 1 desliga a compensação). Assim o mesmo jogador dificilmente é sorteado várias vezes seguidas. Os NPCs têm peso fixo e não entram nessa conta.</p><p class="nt">Ativos hoje: ${nj} jogador(es) e ${nn} NPC(s). Chance de o processo cair com algum jogador: <b>${nj && tot > 0 ? (ativos.filter(m => m.tipo === 'jogador').reduce((s, m) => s + ef.get(m.id).peso, 0) / tot * 100).toFixed(1).replace('.', ',') + '%' : '0%'}</b>.</p></div>
+<div class="cd"><h2>Chance de cada ministro</h2><div class="sc"><table><tr><th>Ministro</th><th>Tipo</th><th>Status</th><th>Peso base</th><th>Processos na janela</th><th>Peso agora</th><th>Chance por processo novo</th></tr>${mins.map((m, i) => html`<tr class="${i % 2 ? 'z' : ''}"><td>${MIN(m.nome)} ${m.presidente ? tag('PRESIDENTE', 'b') : ''}</td><td>${m.tipo === 'jogador' ? 'Jogador' : 'NPC'}</td><td>${m.status}</td><td>${m.status === 'ativo' ? pesoDe(m, p) : '–'}</td><td>${m.status === 'ativo' && m.tipo === 'jogador' ? ef.get(m.id).carga : '–'}</td><td>${m.status === 'ativo' ? ef.get(m.id).peso.toFixed(2).replace('.', ',') : '–'}</td><td><b>${pct(m)}</b></td></tr>`)}</table></div><p class="nt">Só quem está <b>ativo</b> entra no sorteio. Ausente, impedido ou vago ficam de fora. A redistribuição manual (na página do processo) não muda.</p></div>
+${npcComDiscord.length || jogSemDiscord.length ? html`<div class="cd"><h2>Conferir cadastro</h2>${npcComDiscord.length ? html`<p class="nt">Estes ministros têm ID do Discord mas estão como <b>NPC</b>, então têm peso de NPC: ${npcComDiscord.map(m => MIN(m.nome)).join(', ')}. Se forem jogadores, cadastre-os como Jogador em <a href="/admin/ministros">Ministros</a>.</p>` : ''}${jogSemDiscord.length ? html`<p class="nt">Estes estão como <b>Jogador</b> mas sem ID do Discord (não conseguem entrar no site): ${jogSemDiscord.map(m => MIN(m.nome)).join(', ')}.</p>` : ''}</div>` : ''}`, 200, { sub: 'Os ministros jogadores têm muito mais chance de ser sorteados que os NPCs; quem já recebeu mais processos recentemente tem a chance reduzida.' });
 });
 app.post('/admin/sorteio', async c => {
-  const b = await c.req.parseBody(), pj = parseFloat(b.peso_jogador), pn = parseFloat(b.peso_npc);
+  const b = await c.req.parseBody(), pj = parseFloat(b.peso_jogador), pn = parseFloat(b.peso_npc), fa = b.fator === undefined ? null : parseFloat(b.fator), di = b.dias === undefined ? null : parseInt(b.dias, 10);
   if (![pj, pn].every(x => Number.isFinite(x) && x >= 0 && x <= 1000)) return falha(c, 'Informe pesos entre 0 e 1000.');
+  if (fa !== null && !(fa >= 0.1 && fa <= 1)) return falha(c, 'O fator por processo a mais fica entre 0,1 e 1 (1 desliga a compensação).');
+  if (di !== null && !(di >= 1 && di <= 90)) return falha(c, 'A janela fica entre 1 e 90 dias.');
   if (pj === 0 && pn === 0) return falha(c, 'Os dois pesos não podem ser zero.');
   const up2 = (k, v) => c.env.DB.prepare('INSERT INTO config(chave,valor) VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor').bind(k, String(v));
-  await c.env.DB.batch([up2('peso_jogador', pj), up2('peso_npc', pn)]);
-  await log(c, 'sorteio: pesos', `jogador=${pj}, npc=${pn}`); return volta(c, '/admin/sorteio', 'Pesos do sorteio salvos.');
+  await c.env.DB.batch([up2('peso_jogador', pj), up2('peso_npc', pn), ...(fa !== null ? [up2('sorteio_fator', fa)] : []), ...(di !== null ? [up2('sorteio_dias', di)] : [])]);
+  await log(c, 'sorteio: pesos', `jogador=${pj}, npc=${pn}, fator=${fa ?? '-'}, janela=${di ?? '-'} dias`); return volta(c, '/admin/sorteio', 'Pesos do sorteio salvos.');
 });
 
 app.get('/admin/log', async c => {
