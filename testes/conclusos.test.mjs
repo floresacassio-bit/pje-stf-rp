@@ -45,7 +45,11 @@ test('fazer conclusos é ato próprio da administração, com urgência e observ
   const a = sq.prepare("SELECT titulo, descricao, responsavel FROM andamentos a JOIN processos p ON p.id=a.processo_id WHERE p.numero=3 AND titulo LIKE 'CONCLUSO%'").get();
   assert.equal(a.descricao, 'URGENTE. réu preso'); assert.equal(a.responsavel, 'SECRETARIA JUDICIÁRIA|Administração');
   assert.match(await (await post('adm', '/admin/conclusos/novo', { processo: '3' })).text(), /já estão conclusos/);
-  assert.match(await (await get('adm', '/processo/3')).text(), /CONCLUSO — URGENTE/);
+  const pg = await (await get('adm', '/processo/3')).text();
+  assert.match(pg, /CONCLUSO — URGENTE/);
+  const lm = pg.slice(pg.indexOf('Lançar movimentação (administração)'));
+  assert.match(lm, /Dar baixa nos conclusos/);   // a opção fica no cartão de Lançar movimentação, com as demais
+  assert.doesNotMatch(pg.slice(0, pg.indexOf('Lançar movimentação (administração)')), /<h2>Secretaria Judiciária<\/h2>/);
 });
 test('conclusos não é movimentação comum: o formulário livre recusa o título', async () => {
   const r = await post('adm', '/processo/2/movimentar', { titulo_livre: 'conclusos ao relator', descricao: 'x' });
