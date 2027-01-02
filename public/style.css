@@ -435,3 +435,16 @@ table.tp{min-width:520px}
 .xp-bx{display:inline-flex;align-items:center;gap:6px;margin:0 6px}
 .xp-bx .ic{width:16px;height:16px}
 @media print{.at-ax{break-before:page}.at-ax .xp-pg,.at-ax .xp-img{max-height:22.5cm}}
+
+/* Autos acautelados: galeria de cartões com capa */
+.ga{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px;margin-top:8px}
+.gc{display:flex;flex-direction:column;gap:6px;min-width:0}
+.gc-capa{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:3/4;overflow:hidden;background:var(--claro);border:1px solid var(--v7);border-radius:6px;color:var(--tx2);text-decoration:none;gap:4px}
+.gc-capa:hover{border-color:var(--verm)}
+.gc-capa canvas,.gc-capa img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;background:#fff}
+.gc-capa b{font-size:28px;letter-spacing:.04em}
+.gc-capa span{font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.gc-n{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-style:normal;font-size:11px;padding:2px 6px;border-radius:10px}
+.gc-t{font-weight:600;font-size:13px;overflow-wrap:anywhere}
+.gc-s{font-size:12px;color:var(--tx2)}
+.gc form{margin:0}
