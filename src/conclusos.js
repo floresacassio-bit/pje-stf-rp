@@ -2,12 +2,12 @@
 // Cada conclusão é um registro (tabela "conclusos") com a movimentação correspondente nos autos. Fica aberta até o(a) relator(a) agir
 // (despacho, decisão, liberação) ou até a Secretaria dar baixa. O gabinete é avisado por DM (fila do bot) e pela seção "Autos conclusos" do menu.
 import { html } from './util.js';
-import { pagina, tag, MIN, PROC, RESP } from './layout.js';
-import { TIT_DESPACHO } from './bot.js';
+import { pagina, tag, MIN, PROC } from './layout.js';
 
 export const TIT_CONCLUSOS = 'CONCLUSOS AO(À) RELATOR(A)';
-export const RESP_SECRETARIA = RESP('SECRETARIA JUDICIÁRIA', 'Administração');
-const ATOS_RELATOR = [...TIT_DESPACHO];
+export const RESP_SECRETARIA = 'SISTEMA PJe';   // a movimentação é igual à automática: responsável "SISTEMA PJe", sem nada a mais
+// Atos do(a) relator(a) que encerram os conclusos (mesma lista de TIT_DESPACHO, em bot.js; aqui para evitar import circular)
+const ATOS_RELATOR = ['DESPACHO', 'DECISÃO MONOCRÁTICA', 'DECISÃO LIMINAR', 'EXTINÇÃO SEM RESOLUÇÃO DO MÉRITO'];
 
 let pronto = null;
 export const garanteConclusos = db => pronto ||= (async () => {
@@ -31,7 +31,7 @@ export const garanteConclusos = db => pronto ||= (async () => {
 // Comandos (para db.batch) que fazem os autos conclusos: o registro + a movimentação. mov = função de lançar movimentação do index.js.
 export const concluiStmts = (db, mov, { processoId, ministroId, urgente = false, obs = '', por = 'SISTEMA PJe', resp = 'SISTEMA PJe', quando = new Date().toISOString() }) => [
   db.prepare('INSERT INTO conclusos(processo_id,ministro_id,desde,urgente,obs,por) VALUES(?,?,?,?,?,?)').bind(processoId, ministroId, quando, urgente ? 1 : 0, obs || null, por),
-  mov(db, processoId, TIT_CONCLUSOS, (urgente ? 'URGENTE. ' : '') + (obs || '') || null, resp),
+  mov(db, processoId, TIT_CONCLUSOS, obs || null, resp),   // a urgência fica no registro (tabela), não no texto da movimentação
 ];
 // Baixa automática quando o(a) relator(a) age (ou a Secretaria encerra à mão)
 export const baixaStmt = (db, processoId, motivo) => db.prepare('UPDATE conclusos SET baixa=?, baixa_motivo=? WHERE processo_id=? AND baixa IS NULL').bind(new Date().toISOString(), motivo, processoId);
@@ -91,7 +91,7 @@ export function registraConclusos(app, { falha, volta, log, mov, quandoRp }) {
     const p = await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first();
     if (!p) return falha(c, 'Processo não encontrado.');
     if (!(await abertoDe(db, p.id))) return falha(c, 'Estes autos não estão conclusos.');
-    await db.batch([baixaStmt(db, p.id, 'secretaria'), mov(db, p.id, 'BAIXA DOS CONCLUSOS', 'A Secretaria Judiciária deu baixa na conclusão dos autos.', RESP_SECRETARIA)]);
+    await baixaStmt(db, p.id, 'secretaria').run();   // a baixa não vira movimentação: não polui os autos (só o log da administração registra)
     await log(c, 'deu baixa nos conclusos', PROC(p));
     return volta(c, c.req.header('referer') && /\/admin\/conclusos/.test(c.req.header('referer')) ? '/admin/conclusos' : '/processo/' + n, 'Baixa registrada.');
   });
