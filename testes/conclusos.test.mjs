@@ -47,9 +47,9 @@ test('fazer conclusos é ato próprio da administração, com urgência e observ
   assert.match(await (await post('adm', '/admin/conclusos/novo', { processo: '3' })).text(), /já estão conclusos/);
   const pg = await (await get('adm', '/processo/3')).text();
   assert.match(pg, /CONCLUSO — URGENTE/);
-  const lm = pg.slice(pg.indexOf('Lançar movimentação (administração)'));
+  const lm = pg.slice(pg.indexOf('Lançar movimentação'));
   assert.match(lm, /Dar baixa nos conclusos/);   // a opção fica no cartão de Lançar movimentação, com as demais
-  assert.doesNotMatch(pg.slice(0, pg.indexOf('Lançar movimentação (administração)')), /<h2>Secretaria Judiciária<\/h2>/);
+  assert.doesNotMatch(pg.slice(0, pg.indexOf('Lançar movimentação')), /<h2>Secretaria Judiciária<\/h2>/);
 });
 test('conclusos não é movimentação comum: o formulário livre recusa o título', async () => {
   const r = await post('adm', '/processo/2/movimentar', { titulo_livre: 'conclusos ao relator', descricao: 'x' });
@@ -93,4 +93,13 @@ test('a movimentação dos conclusos, sem observação, é igual à de sempre: t
   assert.equal(r.status, 303);
   const a = sq.prepare("SELECT a.titulo, a.descricao, a.responsavel FROM andamentos a JOIN processos p ON p.id=a.processo_id WHERE p.assunto='IGUAL' AND a.titulo LIKE 'CONCLUSO%'").get();
   assert.deepEqual({ ...a }, { titulo: 'CONCLUSOS AO(À) RELATOR(A)', descricao: null, responsavel: 'SISTEMA PJe' });
+});
+test('cartão Lançar movimentação reorganizado: resumo Como/Quando, conteúdo recolhido com a explicação, campos de sempre', async () => {
+  const pg = await (await get('adm', '/processo/2')).text();
+  const f = pg.slice(pg.indexOf('class="cd mv"'));
+  assert.match(f, /Como <b data-mv-como>SISTEMA PJe<\/b>/); assert.match(f, /Quando <b data-mv-quando>agora<\/b>/);
+  assert.match(f, /\+ Adicionar conteúdo<\/button><span class="nt"[^>]*>Texto escrito direto aqui, sem anexar arquivo\./);
+  for (const n of ['ator', 'responsavel', 'funcao', 'data_rp', 'hora_rp', 'titulo_livre', 'descricao', 'conteudo']) assert.match(f, new RegExp('name="' + n + '"'), n);
+  assert.match(f, /id="mv-cont" hidden/); assert.match(f, /id="mv-quem" class="mvbox" hidden/);
+  assert.match(f, /Despacho<\/a>[^]*?>Ofício<\/a>[^]*?>Mandado<\/a>[^]*?>Conclusos/);
 });

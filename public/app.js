@@ -85,6 +85,29 @@ function limpaHtml(h) {
   return anda(doc.body);
 }
 
+
+// Mostrar/esconder blocos marcados com data-alterna="#id" (ex.: opções avançadas do lançamento de movimentação)
+$$('[data-alterna]').forEach(b => {
+  const alvo = $(b.dataset.alterna); if (!alvo) return;
+  const rot = b.dataset.rotulo ? b.dataset.rotulo.split('|') : null;
+  b.addEventListener('click', () => {
+    alvo.hidden = !alvo.hidden; b.setAttribute('aria-expanded', String(!alvo.hidden));
+    if (rot) b.textContent = alvo.hidden ? rot[0] : rot[1];
+  });
+});
+// Resumo "Como … Quando …" do lançamento de movimentação: acompanha o que a administração preencher
+(() => {
+  const f = $('[data-mv-como]'); if (!f) return;
+  const form = f.closest('form'), q = $('[data-mv-quando]', form);
+  const atualiza = () => {
+    const sel = form.elements.ator, nome = (form.elements.responsavel.value || '').trim(), fn = (form.elements.funcao.value || '').trim();
+    f.textContent = sel.value ? sel.options[sel.selectedIndex].text : nome ? nome + (fn ? ', ' + fn : '') : 'SISTEMA PJe';
+    const d = (form.elements.data_rp.value || '').trim(), h = (form.elements.hora_rp.value || '').trim();
+    q.textContent = d ? d + (h ? ' ' + h : '') + ' (RP, retroativa)' : 'agora';
+  };
+  ['ator', 'responsavel', 'funcao', 'data_rp', 'hora_rp'].forEach(n => form.elements[n].addEventListener('input', atualiza));
+})();
+
 // Editor de texto formatado
 $$('[data-rte]').forEach(b => {
   const ed = $('.ed', b), hid = $('input[type=hidden]', b), mn = $('.mn', b), ab = $('[data-al]', b);
