@@ -1,4 +1,5 @@
 import { html } from './util.js';
+import { garanteConclusos } from './conclusos.js';
 import { pagina, ico, NUM, MIN } from './layout.js';
 
 // ---------- Bot do Discord: avisos por mensagem direta (DM) ----------
@@ -70,7 +71,7 @@ export function mensagem(item, site) {
   const assunto = limpaMd(item.assunto).slice(0, 160);
   if (item.tipo === 'prevencao') return { embeds: [{ title: '🔗 Possível prevenção: distribuição pendente', description: `**${proc}** — ${assunto}\nA parte marcou possível prevenção${item.prev && item.prev !== 'Sem processo indicado' ? ' (' + limpaMd(item.prev).slice(0, 120) + ')' : ''}. O processo **não foi sorteado** e aguarda a sua análise: reconheça a prevenção (vai para o relator do prevento) ou afaste-a (sorteio).`, url: site ? `${site}/admin/distribuicao` : undefined, color: 0xe65100, footer: { text: 'PJe-STF RP' } }] };
   if (item.tipo === 'concluso') {
-    const urg = /^URGENTE/.test(item.obs || ''), obs = limpaMd(String(item.obs || '').replace(/^URGENTE\.?\s*/, '')).slice(0, 200);
+    const urg = !!item.urg, obs = limpaMd(item.obs).slice(0, 200);
     return { embeds: [{ title: urg ? '🚨 Autos conclusos — URGENTE' : '⚖️ Autos conclusos a Vossa Excelência', description: `**${proc}** — ${assunto}\nA Secretaria Judiciária fez os autos conclusos para a sua decisão.${urg ? '\n**Tramitação urgente.**' : ''}${obs ? `\nObservação: ${obs}` : ''}`, url: site ? `${site}/gabinete/conclusos` : undefined, color: urg ? 0xb71c1c : 0x1b5e20, footer: { text: 'PJe-STF RP · Secretaria Judiciária' } }] };
   }
   return { embeds: [{ title: `📄 Novo(a) ${capital(item.titulo).toLowerCase()} no seu processo`, description: `**${proc}** — ${assunto}\n${item.rel ? limpaMd(MIN(item.rel)) : 'O(a) relator(a)'} publicou ${/^DESPACHO/.test(item.titulo) ? 'um despacho' : 'uma ' + capital(item.titulo).toLowerCase()} nos autos.`, url, color: 0x1b5e20, footer: { text: 'PJe-STF RP' } }] };
@@ -107,9 +108,10 @@ export async function entregaFila(env, site) {
   site = site || env.SITE_URL || '';
   await enfileira(db, env);      // sem token só posiciona o marcador (ver enfileira)
   if (!env.DISCORD_BOT_TOKEN) return { enviados: 0 };
+  await garanteConclusos(db);    // a consulta da fila usa a tabela de conclusos (o cron pode rodar antes de qualquer visita ao site)
   let enviados = 0;
   const agora = agoraIso();
-  const itens = (await db.prepare(`SELECT f.*, p.classe, p.numero, p.assunto, a.titulo, a.descricao AS obs, p.prevencao AS prev, m.nome AS rel FROM fila_dm f JOIN processos p ON p.id=f.processo_id JOIN andamentos a ON a.id=f.andamento_id LEFT JOIN ministros m ON m.id=p.relator_id WHERE f.estado='pend' AND f.proximo<=? ORDER BY f.id LIMIT ${LOTE}`).bind(agora).all()).results;
+  const itens = (await db.prepare(`SELECT f.*, p.classe, p.numero, p.assunto, a.titulo, a.descricao AS obs, (SELECT urgente FROM conclusos WHERE processo_id=p.id ORDER BY id DESC LIMIT 1) AS urg, p.prevencao AS prev, m.nome AS rel FROM fila_dm f JOIN processos p ON p.id=f.processo_id JOIN andamentos a ON a.id=f.andamento_id LEFT JOIN ministros m ON m.id=p.relator_id WHERE f.estado='pend' AND f.proximo<=? ORDER BY f.id LIMIT ${LOTE}`).bind(agora).all()).results;
   for (const it of itens) {
     // reserva o item (se outra execução pegou antes, pula)
     const res = await db.prepare("UPDATE fila_dm SET proximo=? WHERE id=? AND estado='pend' AND proximo<=?").bind(new Date(Date.now() + 120e3).toISOString(), it.id, agora).run();

@@ -43,7 +43,7 @@ test('fazer conclusos é ato próprio da administração, com urgência e observ
   assert.equal(r.status, 303);
   assert.deepEqual(abertos().find(x => x.n === 3), { n: 3, m: 2, u: 1 });
   const a = sq.prepare("SELECT titulo, descricao, responsavel FROM andamentos a JOIN processos p ON p.id=a.processo_id WHERE p.numero=3 AND titulo LIKE 'CONCLUSO%'").get();
-  assert.equal(a.descricao, 'URGENTE. réu preso'); assert.equal(a.responsavel, 'SECRETARIA JUDICIÁRIA|Administração');
+  assert.equal(a.descricao, 'réu preso'); assert.equal(a.responsavel, 'SISTEMA PJe');   // igual à movimentação automática: nada a mais
   assert.match(await (await post('adm', '/admin/conclusos/novo', { processo: '3' })).text(), /já estão conclusos/);
   const pg = await (await get('adm', '/processo/3')).text();
   assert.match(pg, /CONCLUSO — URGENTE/);
@@ -57,15 +57,16 @@ test('conclusos não é movimentação comum: o formulário livre recusa o títu
   assert.equal(tits(2).filter(t => /CONCLUSO/.test(t)).length, 1);
 });
 test('a mensagem de DM dos conclusos é especial (e urgente quando for)', () => {
-  const m = mensagem({ tipo: 'concluso', classe: 'ADPF', numero: 1, assunto: 'X', obs: 'URGENTE. réu preso' }, 'https://x').embeds[0];
+  const m = mensagem({ tipo: 'concluso', classe: 'ADPF', numero: 1, assunto: 'X', obs: 'réu preso', urg: 1 }, 'https://x').embeds[0];
   assert.match(m.title, /URGENTE/); assert.match(m.description, /Secretaria Judiciária/); assert.match(m.description, /réu preso/); assert.equal(m.url, 'https://x/gabinete/conclusos');
-  const n = mensagem({ tipo: 'concluso', classe: 'ADPF', numero: 1, assunto: 'X', obs: null }, 'https://x').embeds[0];
+  const n = mensagem({ tipo: 'concluso', classe: 'ADPF', numero: 1, assunto: 'X', obs: null, urg: 0 }, 'https://x').embeds[0];
   assert.match(n.title, /Autos conclusos a Vossa Excelência/); assert.doesNotMatch(n.description, /urgente/i);
 });
 test('a Secretaria dá baixa à mão, com movimentação registrada', async () => {
   assert.equal((await post('adm', '/processo/3/conclusos/baixa')).status, 303);
   assert.equal(abertos().find(x => x.n === 3), undefined);
   assert.ok(tits(3).includes('BAIXA DOS CONCLUSOS'));
+  assert.deepEqual(sq.prepare("SELECT descricao, responsavel FROM andamentos WHERE titulo='BAIXA DOS CONCLUSOS'").get() && { ...sq.prepare("SELECT descricao, responsavel FROM andamentos WHERE titulo='BAIXA DOS CONCLUSOS'").get() }, { descricao: null, responsavel: 'SISTEMA PJe' });
   assert.match(await (await post('adm', '/processo/3/conclusos/baixa')).text(), /não estão conclusos/);
 });
 test('quando o relator age, os autos saem dos conclusos (movimentação do relator)', async () => {
@@ -85,4 +86,10 @@ test('protocolo novo já nasce concluso ao relator sorteado (liminar = urgente)'
   assert.equal(r.status, 303);
   const n = sq.prepare("SELECT numero FROM processos WHERE assunto='NOVO'").get().numero;
   const c = abertos().find(x => x.n === n); assert.ok(c); assert.equal(c.u, 1);
+});
+test('a movimentação dos conclusos, sem observação, é igual à de sempre: título, sem texto, SISTEMA PJe', async () => {
+  const r = await post('adm', '/admin/protocolar', { classe: 'ADPF', autor: 'PGR', assunto: 'IGUAL', sintese: '<p>f</p>', requerido: 'F', perfil_id: '1', liminar: '1' });
+  assert.equal(r.status, 303);
+  const a = sq.prepare("SELECT a.titulo, a.descricao, a.responsavel FROM andamentos a JOIN processos p ON p.id=a.processo_id WHERE p.assunto='IGUAL' AND a.titulo LIKE 'CONCLUSO%'").get();
+  assert.deepEqual({ ...a }, { titulo: 'CONCLUSOS AO(À) RELATOR(A)', descricao: null, responsavel: 'SISTEMA PJe' });
 });
