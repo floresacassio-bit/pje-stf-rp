@@ -4,12 +4,13 @@ export const raw = s => new Raw(s);
 const MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(esc).join('') : v == null ? '' : String(v).replace(/[&<>"']/g, c => MAP[c]);
 export const html = (s, ...v) => new Raw(s.reduce((a, x, i) => a + x + (i < v.length ? esc(v[i]) : ''), ''));
-import { dataRP, fmtRP } from '../public/tempo.js';
+import { dataRP, fmtRP, ehRetro } from '../public/tempo.js';
 // Data de RP (dd/mm/aaaa) de um instante real; vazio se o tempo do RP não corria naquele dia
 // Data de RP + hora real ("24/05/2004, 14:14"): só o dia segue o tempo do RP; hora e minuto são os reais.
 // Se o RP não corria naquele dia (pausa), devolve a data e a hora reais.
 export const fmtRpHora = iso => {
   const rp = iso ? fmtRP(dataRP(Date.parse(iso))) : '';
+  if (rp && ehRetro(Date.parse(iso))) { const r = dataRP(Date.parse(iso)); return rp + ', ' + String(r.h).padStart(2, '0') + ':' + String(r.m).padStart(2, '0'); }   // retroativa: hora como digitada (sem horário de verão histórico)
   return rp ? rp + ', ' + new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : fmt(iso);
 };
 // Dia off-RP (real, dd/mm/aaaa) do mesmo instante
@@ -176,3 +177,18 @@ export function senhaAleatoria() {
   while (o.length < 12) { const x = crypto.getRandomValues(new Uint8Array(1))[0]; if (x < 224) o.push(ALF[x % 32]); }
   return o.join('').replace(/(.{4})(?=.)/g, '$1-');
 }
+
+// Ato retroativo: a administração digita a data de RP (dd/mm/aaaa) e, se quiser, a hora (hh:mm). Devolve o instante a guardar
+// (ISO com -03:00) ou null se estiver vazia; lança Error com a mensagem para o usuário se for inválida.
+export const retroDe = (data, hora) => {
+  const d = String(data || '').trim(); if (!d) return null;
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(d); if (!m) throw new Error('Data de RP inválida: use dd/mm/aaaa.');
+  const [dd, mm, aa] = [+m[1], +m[2], +m[3]], h = String(hora || '').trim() || '12:00', t = /^(\d{1,2}):(\d{2})$/.exec(h);
+  if (!t || +t[1] > 23 || +t[2] > 59) throw new Error('Hora inválida: use hh:mm.');
+  const x = new Date(Date.UTC(aa, mm - 1, dd));
+  if (x.getUTCFullYear() !== aa || x.getUTCMonth() !== mm - 1 || x.getUTCDate() !== dd) throw new Error('Essa data não existe no calendário.');
+  const iso = `${String(aa).padStart(4, '0')}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}T${String(+t[1]).padStart(2, '0')}:${t[2]}:00-03:00`;
+  if (!ehRetro(Date.parse(iso))) throw new Error('A data retroativa deve ser de antes de 2026 (é a data de RP do ato).');
+  if (aa < 1900) throw new Error('Ano inválido.');
+  return new Date(iso).toISOString();
+};
