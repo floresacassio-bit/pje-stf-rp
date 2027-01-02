@@ -123,7 +123,7 @@ const ICONES = {
   pasta: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
   nova: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/>',
   raio: '<path d="M13 2L3 14h9l-1 8 10-12h-9z"/>',
-  autos: '<path d="M2 5a2 2 0 0 1 2-2h4.5l2 2.5H20a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><rect x="9" y="11" width="6" height="4.5" rx="1"/><path d="M10 11V9.5a2 2 0 0 1 4 0V11M8 18.2h8"/>',
+  autos: '<rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M7.5 11V8a4.5 4.5 0 0 1 9 0v3M12 15v2"/>',
   gabinete: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   usuario: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   usuarios: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
