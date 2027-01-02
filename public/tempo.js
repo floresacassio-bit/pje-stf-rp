@@ -55,9 +55,16 @@ export const diaDeJogo = dia => {
   return g;
 };
 
+// DATA RETROATIVA: a administração pode lançar atos "no passado" digitando a própria data de RP (calculada por fora).
+// Essa data é guardada como está, num instante de antes de 2026 (o RP só começou em 2026, então nenhum instante real cai aí):
+// dataRP devolve os mesmos campos do calendário, sem passar pela régua de tempo.
+export const LIMITE_RETRO = Date.parse('2026-01-01T00:00:00-03:00');
+export const ehRetro = ms => Number.isFinite(ms) && ms < LIMITE_RETRO;
+
 // Data de RP de um instante (ms). Devolve null durante pausas ou antes do início.
 export const dataRP = ms => {
   if (!Number.isFinite(ms)) return null;
+  if (ehRetro(ms)) { const { dia, h, m } = brasilia(ms); return { ano: +dia.slice(0, 4), mes: +dia.slice(5, 7), dia: +dia.slice(8, 10), h, m, real: dia, retro: true }; }
   if (EX && Number.isFinite(EX.de) && ms >= EX.de && ms < EX.ate) {   // pausa manual: congelado na data de `de`
     const c = brasilia(EX.de), base = calcula(c.dia, c.h, c.m);
     return base && { ...base, recesso: true, pausa: true, retoma: EX.ate === Infinity ? null : brasilia(EX.ate).dia };
