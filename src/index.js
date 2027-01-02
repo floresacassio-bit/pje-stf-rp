@@ -22,7 +22,7 @@ const agora = () => new Date().toISOString();
 // Data de RP com a hora e o minuto reais ("24/05/2004, 14:14"); o dia real fica na dica ao passar o mouse
 // Ato registrado durante o recesso de fim de ano: recebe a data de RP congelada e a marca "protocolado no recesso"
 const noRecesso = iso => !!(iso && dataRP(Date.parse(iso))?.recesso);
-const quandoRp = iso => fmtRp(iso) ? html`<span class="qrp" title="${ehRetro(Date.parse(iso)) ? 'Data de RP lançada retroativamente pela administração' : 'Off-RP: ' + fmtDiaReal(iso)}">${fmtRpHora(iso)}</span>${noRecesso(iso) ? html`<br><small class="rec-tag">protocolado no recesso</small>` : ''}` : html`${fmt(iso)}`;
+const quandoRp = iso => fmtRp(iso) ? html`<span class="qrp" title="${ehRetro(Date.parse(iso)) ? '' : 'Off-RP: ' + fmtDiaReal(iso)}">${fmtRpHora(iso)}</span>${noRecesso(iso) ? html`<br><small class="rec-tag">protocolado no recesso</small>` : ''}` : html`${fmt(iso)}`;
 // "DECISÃO MONOCRÁTICA" → "Decisão monocrática" (nome do documento no botão)
 const nomeDoc = t => { const x = String(t || 'Documento').toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
 const volta = (c, url, ok, erro) => c.redirect(url + (ok ? '?ok=' + encodeURIComponent(ok) : erro ? '?erro=' + encodeURIComponent(erro) : ''), 303);
@@ -904,8 +904,7 @@ app.post('/processo/:n/retificar', async c => {
     db.prepare('DELETE FROM partes WHERE processo_id=?').bind(p.id),
     ...(rotulosDe(classe).a ? linhas(b.autores) : []).map(x => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'autor', x)),
     ...(rotulosDe(classe).p ? linhas(b.requeridos) : []).map(x => db.prepare('INSERT INTO partes(processo_id,polo,nome) VALUES(?,?,?)').bind(p.id, 'requerido', x)),
-    mov(db, p.id, 'DADOS RETIFICADOS', 'Dados retificados por determinação da administração.', 'SISTEMA PJe'),
-  ]);
+  ]);   // intervenção do RPG: não vira movimentação (nada aparece no processo); fica só no log da administração
   await log(c, 'retificou', `${p.classe} ${NUM(p.numero)}`); return volta(c, '/processo/' + n, 'Dados retificados.');
 });
 app.post('/processo/:n/andamento/:id/excluir', async c => {

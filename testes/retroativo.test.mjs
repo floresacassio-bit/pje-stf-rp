@@ -42,7 +42,7 @@ test('a administração lança movimentação com data de RP no passado', async 
   const a = quandos().find(x => x.titulo === 'ARQUIVAMENTO');
   assert.equal(fmtRpHora(a.quando), '10/05/2003, 09:15');
   const t = await (await get('adm', '/processo/1')).text();
-  assert.match(t, /10\/05\/2003, 09:15/); assert.match(t, /lançada retroativamente/);
+  assert.match(t, /10\/05\/2003, 09:15/); assert.doesNotMatch(t, /lançada retroativamente/);   // intervenção do RPG: sem vestígio visível
 });
 test('sem data, continua valendo a data de agora; data inválida é recusada', async () => {
   await post('adm', '/processo/1/movimentar', { titulo_livre: 'agora', descricao: '' });
@@ -80,4 +80,11 @@ test('ações da movimentação: só ícones na coluna; data e nome abrem em lin
   assert.doesNotMatch(h, /<summary>Alterar data|<summary>Corrigir nome|>Excluir<\/button>/);
   const m = await (await get('a', '/processo/1')).text();
   assert.doesNotMatch(m, /class="ai" data-alterna|<tr class="ed"|class="ais"/);
+});
+
+test('retificar dados não cria movimentação (só log da administração)', async () => {
+  const antes = sq.prepare('SELECT COUNT(*) n FROM andamentos').get().n;
+  assert.equal((await post('adm', '/processo/1/retificar', { classe: 'Inq', assunto: 'ASSUNTO UM', situacao: 'Em andamento' })).status, 303);
+  assert.equal(sq.prepare('SELECT COUNT(*) n FROM andamentos').get().n, antes);
+  assert.equal(sq.prepare("SELECT COUNT(*) n FROM andamentos WHERE titulo='DADOS RETIFICADOS'").get().n, 0);
 });
