@@ -98,8 +98,9 @@ test('cartão Lançar movimentação reorganizado: resumo Como/Quando, conteúdo
   const pg = await (await get('adm', '/processo/2')).text();
   const f = pg.slice(pg.indexOf('class="cd mv"'));
   assert.match(f, /Como <b data-mv-como>SISTEMA PJe<\/b>/); assert.match(f, /Quando <b data-mv-quando>agora<\/b>/);
-  assert.match(f, /\+ Adicionar conteúdo<\/button><span class="nt"[^>]*>Texto escrito direto aqui, sem anexar arquivo\./);
+  assert.match(f, /Adicionar conteúdo \(texto longo\)<\/span><\/button><span class="nt"[^>]*>Texto escrito direto aqui, sem anexar arquivo\./);
+  assert.equal(f.split('id="links"').length - 1, 1); assert.match(f, /data-addfile="#links"[^>]*>[^]*?Arquivo<\/button><button[^>]*data-addlink="#links"[^>]*>[^]*?Link<\/button>/);
   for (const n of ['ator', 'responsavel', 'funcao', 'data_rp', 'hora_rp', 'titulo_livre', 'descricao', 'conteudo']) assert.match(f, new RegExp('name="' + n + '"'), n);
   assert.match(f, /id="mv-cont" hidden/); assert.match(f, /id="mv-quem" class="mvbox" hidden/);
-  assert.match(f, /Despacho<\/a>[^]*?>Ofício<\/a>[^]*?>Mandado<\/a>[^]*?>Conclusos/);
+  assert.match(f, /Despacho<\/a>[^]*?Ofício<\/a>[^]*?Mandado<\/a>[^]*?Conclusos/);
 });
