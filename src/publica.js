@@ -393,11 +393,13 @@ export const pubDoProcesso = async (db, pid) => { await garantePub(db); return n
 // Controle mostrado na movimentação (só administração)
 export const celulaDiscord = (a, row, p) => {
   const t = tipoDe(a.titulo); if (!t) return '';
-  if (row && row.estado === 'ok') return html`<small class="dc">No Discord</small>`;
-  if (row && row.estado === 'falhou') return html`<small class="dc">Discord: falhou</small>`;
-  if (row && row.motivo === 'sigilo') return html`<small class="dc">Discord: sigilo</small>`;
-  if (row && row.estado === 'segurado') return html`<form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/discord"><input type="hidden" name="acao" value="liberar"><button class="bs">Publicar no Discord</button></form>`;
-  return html`<form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/discord"><input type="hidden" name="acao" value="segurar"><button class="bl" title="A publicação sai 3 minutos depois da movimentação; até lá dá para segurar">Não publicar no Discord</button></form>`;
+  const st = (cls, dica) => html`<span class="ai ai-st ${cls}" role="img" title="${dica}" aria-label="${dica}"><span class="dc"></span></span>`;
+  if (row && row.estado === 'ok') return st('dc-ok', 'Publicado no Discord');
+  if (row && row.estado === 'falhou') return st('dc-er', 'A publicação no Discord falhou');
+  if (row && row.motivo === 'sigilo') return st('dc-off', 'Não publicado no Discord (sigilo)');
+  const f = (acao, cls, dica) => html`<form class="ai-f" method="post" action="/processo/${p.numero}/andamento/${a.id}/discord"><input type="hidden" name="acao" value="${acao}"><button class="ai ${cls}" title="${dica}" aria-label="${dica}"><span class="dc"></span></button></form>`;
+  if (row && row.estado === 'segurado') return f('liberar', 'dc-off', 'Não será publicado no Discord. Clique para publicar');
+  return f('segurar', 'dc-pend', 'Será publicado no Discord 3 minutos depois da movimentação. Clique para não publicar');
 };
 
 export function registraPub(app, { volta, log, falha }) {

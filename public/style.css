@@ -164,8 +164,18 @@ details.mm[open]>summary::before{content:'\2013'}
 .arq[data-estado=erro] .st{color:var(--verm);font-weight:600}
 /* Movimentações com arquivos: cada arquivo é uma submovimentação (2.1, 2.2...) */
 td.sq{white-space:nowrap;width:1%}
-td.ac{padding-top:0;padding-bottom:0}
-details.cn{margin:0}details.cn>summary{cursor:pointer;color:var(--v);text-decoration:underline;min-height:44px;display:flex;align-items:center;padding:0 6px}details.cn[open]>summary{min-height:36px}details.cn form.il{padding:0 6px 8px}details.cn input{min-width:200px}
+td.ac{padding:4px 6px;vertical-align:top;white-space:nowrap}
+.ais{display:flex;align-items:center;gap:2px}.ai-f{display:inline-flex;margin:0}
+.ai{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:none;color:var(--v);cursor:pointer}
+.ai .ic{width:19px;height:19px}.ai .dc{width:19px;height:19px}
+.ai:hover,.ai[aria-expanded=true]{background:var(--sel)}
+.ai-x{color:var(--mudo)}.ai-x:hover{background:var(--er-bg);color:var(--verm)}
+.ai-st{cursor:default}.ai-st:hover{background:none}
+.dc-ok{color:var(--ok)}.dc-er{color:var(--verm)}.dc-off{color:var(--borda);position:relative}.dc-pend{color:var(--mudo)}
+button.dc-off:hover,button.dc-pend:hover{color:var(--v)}
+.dc-off::after{content:"";position:absolute;left:8px;right:8px;top:50%;height:2px;background:currentColor;transform:rotate(-40deg);border-radius:2px}
+tr.ed td{background:var(--sup2);border-top:1px dashed var(--linha);padding-top:8px;padding-bottom:8px}
+tr.ed td.sq{color:var(--mudo)}tr.ed form.il b{color:var(--v);margin-right:4px}
 tr.sub td{background:var(--sup2);border-top:1px dashed var(--linha);padding-top:7px;padding-bottom:7px}
 tr.sub td.sq{padding-left:42px;color:var(--mudo)}
 tr.sub td a{font-weight:600}
