@@ -14,8 +14,9 @@ export const MODOS = [['capa', 'Capa'], ['semana', 'Última semana'], ['mes', '�
 const GRUPOS = [['capa'], ['semana', 'mes', '6meses', 'ano'], ['tudo'], ['deliberacoes'], ['selecionar']];
 const ROTULO = Object.fromEntries(MODOS);
 
-// Menu "Exportar processo ▾" (fica no cabeçalho da lista de andamentos)
-export const menuExportar = p => html`<details class="xp"><summary class="bs">${ico('baixar')}<span>Exportar processo</span><svg class="xp-seta" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="xp-m">${GRUPOS.map((g, i) => html`${i ? html`<hr>` : ''}${g.map(k => html`<a href="/processo/${p.numero}/exportar?modo=${k}">${ROTULO[k]}</a>`)}`)}</div></details>`;
+// Menu "Exportar processo" (só o ícone; fica no cabeçalho da lista de andamentos)
+const ICO_MODO = { capa: 'xcapa', semana: 'xsemana', mes: 'xmes', '6meses': 'xsemestre', ano: 'xano', tudo: 'xtudo', deliberacoes: 'martelo', selecionar: 'xmarcar' };
+export const menuExportar = p => html`<details class="xp"><summary class="bs xp-ib" title="Exportar processo" aria-label="Exportar processo">${ico('xbaixar')}</summary><div class="xp-m">${GRUPOS.map((g, i) => html`${i ? html`<hr>` : ''}${g.map(k => html`<a href="/processo/${p.numero}/exportar?modo=${k}">${ico(ICO_MODO[k])}<span>${ROTULO[k]}</span></a>`)}`)}</div></details>`;
 
 // Dia de RP (número de dias) de um instante real; null quando o tempo do RP está parado
 const rpDia = ms => { const r = dataRP(ms); return r ? Date.UTC(r.ano, r.mes - 1, r.dia) / 864e5 : null; };
