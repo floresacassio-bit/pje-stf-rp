@@ -65,8 +65,8 @@ test('a mensagem de DM dos conclusos é especial (e urgente quando for)', () => 
 test('a Secretaria dá baixa à mão, com movimentação registrada', async () => {
   assert.equal((await post('adm', '/processo/3/conclusos/baixa')).status, 303);
   assert.equal(abertos().find(x => x.n === 3), undefined);
-  assert.ok(tits(3).includes('BAIXA DOS CONCLUSOS'));
-  assert.deepEqual(sq.prepare("SELECT descricao, responsavel FROM andamentos WHERE titulo='BAIXA DOS CONCLUSOS'").get() && { ...sq.prepare("SELECT descricao, responsavel FROM andamentos WHERE titulo='BAIXA DOS CONCLUSOS'").get() }, { descricao: null, responsavel: 'SISTEMA PJe' });
+  assert.equal(tits(3).some(t => /BAIXA/.test(t)), false);   // a baixa não aparece nos autos
+  assert.equal(sq.prepare("SELECT baixa_motivo m FROM conclusos c JOIN processos p ON p.id=c.processo_id WHERE p.numero=3 ORDER BY c.id DESC LIMIT 1").get().m, 'secretaria');
   assert.match(await (await post('adm', '/processo/3/conclusos/baixa')).text(), /não estão conclusos/);
 });
 test('quando o relator age, os autos saem dos conclusos (movimentação do relator)', async () => {
@@ -75,6 +75,7 @@ test('quando o relator age, os autos saem dos conclusos (movimentação do relat
   const r = await post('b', '/processo/3/movimentar', { titulo_sel: 'DESPACHO', descricao: 'ciência' });
   assert.equal(r.status, 303);
   assert.equal(abertos().find(x => x.n === 3), undefined);
+  assert.equal(tits(3).some(t => /BAIXA/.test(t)), false);   // nem a baixa automática deixa movimentação
 });
 test('redistribuir leva os conclusos para o novo relator e avisa de novo', async () => {
   assert.equal((await post('adm', '/processo/1/redistribuir', { ministro: '2', justificativa: 'impedimento' })).status, 303);

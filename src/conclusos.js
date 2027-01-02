@@ -91,7 +91,7 @@ export function registraConclusos(app, { falha, volta, log, mov, quandoRp }) {
     const p = await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first();
     if (!p) return falha(c, 'Processo não encontrado.');
     if (!(await abertoDe(db, p.id))) return falha(c, 'Estes autos não estão conclusos.');
-    await db.batch([baixaStmt(db, p.id, 'secretaria'), mov(db, p.id, 'BAIXA DOS CONCLUSOS', null, RESP_SECRETARIA)]);
+    await baixaStmt(db, p.id, 'secretaria').run();   // a baixa não vira movimentação: não polui os autos (só o log da administração registra)
     await log(c, 'deu baixa nos conclusos', PROC(p));
     return volta(c, c.req.header('referer') && /\/admin\/conclusos/.test(c.req.header('referer')) ? '/admin/conclusos' : '/processo/' + n, 'Baixa registrada.');
   });
