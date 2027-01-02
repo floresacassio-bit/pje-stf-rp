@@ -33,9 +33,13 @@ export const bancoTeste = (db, pref) => ({
   dump() { throw new Error('dump não é permitido no modo de teste'); },
 });
 
+// A cópia só vale se tiver TODAS as tabelas que o site tem hoje. Se uma atualização do site criou tabela nova depois que a cópia
+// foi feita (ex.: autos acautelados, conclusos), a cópia está desatualizada: conta como inexistente e é refeita na hora.
 export const existeTeste = async (db, id) => {
   const pref = prefixo(id); if (!pref) return false;
-  return !!(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").bind(pref + 'config').first());
+  const nomes = new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(r => r.name));
+  if (!nomes.has(pref + 'config')) return false;
+  return TABELAS.every(t => !nomes.has(t) || nomes.has(pref + t));
 };
 
 // Apaga a cópia (filhas antes das mães)
