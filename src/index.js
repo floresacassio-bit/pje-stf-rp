@@ -971,10 +971,12 @@ const capaAuto = a => {
   return html`<a class="gc-capa gc-ext" href="${href}?baixar=1" rel="noopener"><b>${ext}</b><span>baixar</span></a>`;
 };
 const QAUTOS = "SELECT a.*, p.numero, p.classe, p.assunto, p.localizacao, m.nome AS gab, f.mime, f.nome AS arq_nome FROM autos_acautelados a JOIN processos p ON p.id=a.processo_id JOIN ministros m ON m.id=a.ministro_id LEFT JOIN arquivos f ON a.url='arquivo:'||f.id";
+// A observação vale para todos os arquivos do processo: aparece uma só vez no topo do bloco (se houve observações diferentes, cada uma aparece uma vez)
+const obsDe = l => [...new Set(l.map(a => a.descricao).filter(Boolean))];
 // Galeria: um bloco por processo, cada arquivo/link num cartão com capa (a 1ª página, no caso de PDF)
 const galeria = (itens, adm) => {
   const por = new Map(); for (const a of itens) { const k = (adm ? a.ministro_id + ':' : '') + a.processo_id; if (!por.has(k)) por.set(k, []); por.get(k).push(a); }
-  return html`${[...por.values()].map(l => html`<div class="cd"><h2><a href="/processo/${l[0].numero}">${PROC(l[0])}</a>${adm ? html` <small>— gabinete: ${MIN(l[0].gab)}</small>` : ''}</h2><p class="nt">${l[0].assunto}</p><div class="ga">${l.map(a => html`<div class="gc">${capaAuto(a)}<div class="gc-t">${a.titulo}</div><div class="gc-s">${a.descricao ? a.descricao + ' · ' : ''}${quandoRp(a.criado)}</div>${adm ? html`<form method="post" action="/admin/autos/${a.id}/remover" data-confirma="Remover este item dos autos acautelados?"><button class="bs">Remover</button></form>` : ''}</div>`)}</div></div>`)}`;
+  return html`${[...por.values()].map(l => html`<div class="cd"><h2><a href="/processo/${l[0].numero}">${PROC(l[0])}</a>${adm ? html` <small>— gabinete: ${MIN(l[0].gab)}</small>` : ''}</h2><p class="nt">${l[0].assunto}</p>${obsDe(l).map(o => html`<p class="gobs"><b>Observação:</b> ${o}</p>`)}<div class="ga">${l.map(a => html`<div class="gc">${capaAuto(a)}<div class="gc-t">${a.titulo}</div><div class="gc-s">${quandoRp(a.criado)}</div>${adm ? html`<form method="post" action="/admin/autos/${a.id}/remover" data-confirma="Remover este item dos autos acautelados?"><button class="bs">Remover</button></form>` : ''}</div>`)}</div></div>`)}`;
 };
 app.get('/gabinete/autos', async c => {
   const u = c.get('u'); if (!u) return c.redirect('/login');
