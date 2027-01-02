@@ -118,7 +118,7 @@ export function comboClasse({ valor = '', outro = true, rotulo = 'Classe', obrig
 // ---------- Ícones (traço simples, herdam a cor do texto) ----------
 const ICONES = {
   email: '<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l9 6 9-6"/>',
-  martelo: '<path d="M13 10l7.4 7.4a2.1 2.1 0 0 1-3 3L10 13"/><path d="M6.8 15.8L3.2 12.2a1 1 0 0 1 0-1.4l2.3-2.3 3 3-2.3 2.3"/><path d="M14.5 3.5l3.6 3.6a1 1 0 0 1 0 1.4l-2.3 2.3-5-5 2.3-2.3a1 1 0 0 1 1.4 0z"/><path d="M3 21h7"/>',
+  martelo: '<path d="M13 10l7.383 7.418c.823.82.823 2.148 0 2.967a2.11 2.11 0 0 1-2.976 0l-7.407-7.385"/><path d="M6 9l4 4"/><path d="M13 10l-4-4"/><path d="M3 21h7"/><path d="M6.793 15.793l-3.586-3.586a1 1 0 0 1 0-1.414l2.293-2.293.5.5 3-3-.5-.5 2.293-2.293a1 1 0 0 1 1.414 0l3.586 3.586a1 1 0 0 1 0 1.414l-2.293 2.293-.5-.5-3 3 .5.5-2.293 2.293a1 1 0 0 1-1.414 0z"/>',
   pastaenvio: '<path d="M13 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v3.5"/><path d="M16 22l5-5"/><path d="M21 21.5V17h-4.5"/>',
   calendario: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/>',
   mais: '<path d="M12 5v14M5 12h14"/>',
