@@ -117,6 +117,13 @@ export function comboClasse({ valor = '', outro = true, rotulo = 'Classe', obrig
 
 // ---------- Ícones (traço simples, herdam a cor do texto) ----------
 const ICONES = {
+  email: '<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 7l9 6 9-6"/>',
+  martelo: '<path d="M13 10l7.4 7.4a2.1 2.1 0 0 1-3 3L10 13"/><path d="M6.8 15.8L3.2 12.2a1 1 0 0 1 0-1.4l2.3-2.3 3 3-2.3 2.3"/><path d="M14.5 3.5l3.6 3.6a1 1 0 0 1 0 1.4l-2.3 2.3-5-5 2.3-2.3a1 1 0 0 1 1.4 0z"/><path d="M3 21h7"/>',
+  pastaenvio: '<path d="M13 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v3.5"/><path d="M16 22l5-5"/><path d="M21 21.5V17h-4.5"/>',
+  calendario: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+  clipe: '<path d="M15 7l-6.5 6.5a1.5 1.5 0 0 0 3 3L18 10a3 3 0 0 0-6-6l-6.5 6.5a4.5 4.5 0 0 0 9 9L21 12.5"/>',
+  elo: '<path d="M9 15l6-6"/><path d="M11 6l.5-.5a5 5 0 0 1 7 7l-.5.5"/><path d="M13 18l-.4.5a5 5 0 0 1-7.1 0 5 5 0 0 1 0-7.1l.5-.4"/>',
   inicio: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
   sino: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
   busca: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/>',

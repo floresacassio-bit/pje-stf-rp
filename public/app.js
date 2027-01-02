@@ -92,7 +92,7 @@ $$('[data-alterna]').forEach(b => {
   const rot = b.dataset.rotulo ? b.dataset.rotulo.split('|') : null;
   b.addEventListener('click', () => {
     alvo.hidden = !alvo.hidden; b.setAttribute('aria-expanded', String(!alvo.hidden));
-    if (rot) b.textContent = alvo.hidden ? rot[0] : rot[1];
+    if (rot) { const t = $('.rt', b) || b; t.textContent = alvo.hidden ? rot[0] : rot[1]; }
   });
 });
 // Resumo "Como … Quando …" do lançamento de movimentação: acompanha o que a administração preencher
