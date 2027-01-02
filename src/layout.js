@@ -123,6 +123,7 @@ const ICONES = {
   pasta: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
   nova: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/>',
   raio: '<path d="M13 2L3 14h9l-1 8 10-12h-9z"/>',
+  autos: '<path d="M2 5a2 2 0 0 1 2-2h4.5l2 2.5H20a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><rect x="9" y="11" width="6" height="4.5" rx="1"/><path d="M10 11V9.5a2 2 0 0 1 4 0V11M8 18.2h8"/>',
   gabinete: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   usuario: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   usuarios: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
@@ -184,7 +185,7 @@ export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministr
 function itensMenu(u) {
   if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (u.admin) return [
-    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Autos acautelados', i: 'pasta', h: '/admin/autos' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Publicações no Discord', i: 'chat', h: '/admin/discord' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
+    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Autos acautelados', i: 'autos', h: '/admin/autos' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Publicações no Discord', i: 'chat', h: '/admin/discord' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
     { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' },
     { g: 'Sistema' }, { t: 'Log de auditoria', i: 'lista', h: '/admin/log' }, { t: 'Exportar backup', i: 'baixar', h: '/admin/backup' },
   ];
@@ -192,7 +193,7 @@ function itensMenu(u) {
   const adv = u.perfis.length > 0, min = !!u.ministro;
   const l = [{ g: 'Geral' }, { t: 'Início', i: 'inicio', h: '/' }, { t: 'Notificações', i: 'sino', h: '/notificacoes', n: u.naoLidas }, { t: 'Pesquisa', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (adv || min) l.push({ g: min && !adv ? 'Gabinete' : 'Processos' }, { t: min && !adv ? 'Processos do gabinete' : 'Meus processos', i: 'pasta', h: '/meus' });
-  if (min) l.push({ t: 'Pedidos de liminar', i: 'raio', h: '/meus?f=liminar' }, { t: 'Autos acautelados', i: 'pasta', h: '/gabinete/autos' });
+  if (min) l.push({ t: 'Pedidos de liminar', i: 'raio', h: '/meus?f=liminar' }, { t: 'Autos acautelados', i: 'autos', h: '/gabinete/autos' });
   if (adv) l.push({ t: 'Nova ação', i: 'nova', h: '/protocolar' });
   if (!adv && !min && u.ehAdmin) l.push({ g: 'Conta' }, { t: 'Cadastro de advogado', i: 'usuario', h: '/cadastro' });
   return l;
