@@ -1,5 +1,5 @@
 import { tituloAto } from './titulos.js';
-import { html, fmtRp } from './util.js';
+import { html, raw, fmtRp } from './util.js';
 import { pagina, ico, NUM, MIN } from './layout.js';
 import { discord, cfgGet, cfgSet, temDiscord } from './bot.js';
 import { estadoOk, docHtml } from './despacho.js';
@@ -391,15 +391,17 @@ export async function apagaPostDiscord(env, db, processoId) {
 // ---------- Administração ----------
 export const pubDoProcesso = async (db, pid) => { await garantePub(db); return new Map((await db.prepare('SELECT * FROM discord_posts WHERE processo_id=?').bind(pid).all()).results.map(x => [x.andamento_id, x])); };
 // Controle mostrado na movimentação (só administração)
+// Logo como a "AO VIVO" da TV: preenchido e verde = já está no Discord; vazado e preto = não está
+const DC_VAZADO = raw('<svg class="ic dcv" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12a1 1 0 1 0 2 0a1 1 0 0 0-2 0"/><path d="M14 12a1 1 0 1 0 2 0a1 1 0 0 0-2 0"/><path d="M15.5 17c0 1 1.5 3 2 3c1.5 0 2.833-1.667 3.5-3c.667-1.667.5-5.833-1.5-11.5c-1.457-1.015-3-1.34-4.5-1.5l-.972 1.923a11.913 11.913 0 0 0-4.053 0l-.975-1.923c-1.5.16-3.043.485-4.5 1.5c-2 5.667-2.167 9.833-1.5 11.5c.667 1.333 2 3 3.5 3c.5 0 2-2 2-3"/><path d="M7 16.5c3.5 1 6.5 1 10 0"/></svg>');
 export const celulaDiscord = (a, row, p) => {
   const t = tipoDe(a.titulo); if (!t) return '';
-  const st = (cls, dica) => html`<span class="ai ai-st ${cls}" role="img" title="${dica}" aria-label="${dica}"><span class="dc"></span></span>`;
-  if (row && row.estado === 'ok') return st('dc-ok', 'Publicado no Discord');
-  if (row && row.estado === 'falhou') return st('dc-er', 'A publicação no Discord falhou');
-  if (row && row.motivo === 'sigilo') return st('dc-off', 'Não publicado no Discord (sigilo)');
-  const f = (acao, cls, dica) => html`<form class="ai-f" method="post" action="/processo/${p.numero}/andamento/${a.id}/discord"><input type="hidden" name="acao" value="${acao}"><button class="ai ${cls}" title="${dica}" aria-label="${dica}"><span class="dc"></span></button></form>`;
+  const st = (cls, dica, logo) => html`<span class="ai ai-st ${cls}" role="img" title="${dica}" aria-label="${dica}">${logo}</span>`;
+  if (row && row.estado === 'ok') return st('dc-ok', 'Publicado no Discord', raw('<span class="dc"></span>'));
+  if (row && row.estado === 'falhou') return st('dc-er', 'A publicação no Discord falhou', DC_VAZADO);
+  if (row && row.motivo === 'sigilo') return st('dc-off', 'Não publicado no Discord (sigilo)', DC_VAZADO);
+  const f = (acao, cls, dica) => html`<form class="ai-f" method="post" action="/processo/${p.numero}/andamento/${a.id}/discord"><input type="hidden" name="acao" value="${acao}"><button class="ai ${cls}" title="${dica}" aria-label="${dica}">${DC_VAZADO}</button></form>`;
   if (row && row.estado === 'segurado') return f('liberar', 'dc-off', 'Não será publicado no Discord. Clique para publicar');
-  return f('segurar', 'dc-pend', 'Será publicado no Discord 3 minutos depois da movimentação. Clique para não publicar');
+  return f('segurar', 'dc-pend', 'Ainda não está no Discord: sai 3 minutos depois da movimentação. Clique para não publicar');
 };
 
 export function registraPub(app, { volta, log, falha }) {
