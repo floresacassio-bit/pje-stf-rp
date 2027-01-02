@@ -448,3 +448,4 @@ table.tp{min-width:520px}
 .gc-t{font-weight:600;font-size:13px;overflow-wrap:anywhere}
 .gc-s{font-size:12px;color:var(--tx2)}
 .gc form{margin:0}
+.gobs{margin:0 0 12px;padding:8px 12px;background:var(--claro);border-left:3px solid var(--v7);border-radius:4px;font-size:13px}

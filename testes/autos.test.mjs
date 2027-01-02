@@ -41,6 +41,8 @@ test('gabinete escolhido à mão; processo inexistente e envio vazio são recusa
 test('o ministro vê a galeria por processo, com a capa do PDF e o link', async () => {
   const t = await (await req('a', '/gabinete/autos')).text();
   assert.match(t, /ADPF 01\/DF/); assert.match(t, /data-capa="\/arquivo\/1"/); assert.match(t, /Laudo pericial/);
+  assert.equal(t.split('volume 1').length - 1, 1);   // a observação aparece uma só vez, não em cada arquivo
+  assert.match(t, /<p class="gobs"><b>Observação:<\/b> volume 1<\/p>/);
   assert.match(t, /drive\.example\.com/); assert.match(t, /Inq 02\/DF/); assert.match(t, /capas\.js/); assert.match(t, /Autos acautelados/);
 });
 test('outro ministro não vê nada do gabinete alheio', async () => {
