@@ -8,7 +8,7 @@
 export const TABELAS = [
   'perfis', 'ministros', 'processos', 'partes', 'andamentos', 'anexos', 'arquivos', 'arquivo_partes', 'notif',
   'ministro_fotos', 'sessoes', 'pauta', 'votos', 'voto_anexos', 'voto_docs', 'ata_pres', 'liberacoes', 'institucionais', 'habilitacoes',
-  'inst_tentativas', 'config', 'documentos', 'rascunhos', 'logs', 'fila_dm', 'dm_canais', 'dm_pref', 'discord_posts', 'discord_threads', 'autos_acautelados',
+  'inst_tentativas', 'config', 'documentos', 'rascunhos', 'logs', 'fila_dm', 'dm_canais', 'dm_pref', 'discord_posts', 'discord_threads', 'autos_acautelados', 'conclusos',
 ];
 const NOMES = new Set(TABELAS);
 // O que não é copiado (o conteúdo): arquivos enviados são lidos da tabela real quando não houver cópia; fotos têm rota própria
