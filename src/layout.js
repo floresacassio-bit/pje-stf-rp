@@ -184,7 +184,7 @@ export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministr
 function itensMenu(u) {
   if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (u.admin) return [
-    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Publicações no Discord', i: 'chat', h: '/admin/discord' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
+    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Autos acautelados', i: 'pasta', h: '/admin/autos' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Publicações no Discord', i: 'chat', h: '/admin/discord' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
     { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' },
     { g: 'Sistema' }, { t: 'Log de auditoria', i: 'lista', h: '/admin/log' }, { t: 'Exportar backup', i: 'baixar', h: '/admin/backup' },
   ];
@@ -192,7 +192,7 @@ function itensMenu(u) {
   const adv = u.perfis.length > 0, min = !!u.ministro;
   const l = [{ g: 'Geral' }, { t: 'Início', i: 'inicio', h: '/' }, { t: 'Notificações', i: 'sino', h: '/notificacoes', n: u.naoLidas }, { t: 'Pesquisa', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (adv || min) l.push({ g: min && !adv ? 'Gabinete' : 'Processos' }, { t: min && !adv ? 'Processos do gabinete' : 'Meus processos', i: 'pasta', h: '/meus' });
-  if (min) l.push({ t: 'Pedidos de liminar', i: 'raio', h: '/meus?f=liminar' });
+  if (min) l.push({ t: 'Pedidos de liminar', i: 'raio', h: '/meus?f=liminar' }, { t: 'Autos acautelados', i: 'pasta', h: '/gabinete/autos' });
   if (adv) l.push({ t: 'Nova ação', i: 'nova', h: '/protocolar' });
   if (!adv && !min && u.ehAdmin) l.push({ g: 'Conta' }, { t: 'Cadastro de advogado', i: 'usuario', h: '/cadastro' });
   return l;

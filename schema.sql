@@ -33,3 +33,7 @@ CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS documentos(id INTEGER PRIMARY KEY AUTOINCREMENT, andamento_id INTEGER NOT NULL UNIQUE REFERENCES andamentos(id) ON DELETE CASCADE, processo_id INTEGER NOT NULL, tipo TEXT NOT NULL, estado TEXT NOT NULL, criado TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS rascunhos(processo_id INTEGER NOT NULL, ministro_id INTEGER NOT NULL, tipo TEXT NOT NULL DEFAULT 'despacho', dados TEXT NOT NULL, atualizado TEXT NOT NULL, PRIMARY KEY(processo_id, ministro_id, tipo));
 CREATE INDEX IF NOT EXISTS ix_doc_p ON documentos(processo_id);
+
+-- Autos acautelados no gabinete: arquivos/links que a administração deixa para o(a) ministro(a), por processo
+CREATE TABLE IF NOT EXISTS autos_acautelados(id INTEGER PRIMARY KEY AUTOINCREMENT, ministro_id INTEGER NOT NULL REFERENCES ministros(id), processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, titulo TEXT NOT NULL, descricao TEXT, url TEXT NOT NULL, criado TEXT NOT NULL, por TEXT);
+CREATE INDEX IF NOT EXISTS ix_autos_min ON autos_acautelados(ministro_id, processo_id);

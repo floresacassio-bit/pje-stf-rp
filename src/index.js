@@ -101,7 +101,7 @@ async function anexosDe(c, b) {
     const url = txt(u[i], 500), titulo = txt(t[i], 120);
     if (/^https?:\/\//i.test(url)) out.push([titulo || 'Link', url]);
     else if (/^arquivo:\d+$/.test(url) && !out.some(x => x[1] === url)) {
-      const f = await c.env.DB.prepare("SELECT nome FROM arquivos WHERE id=? AND dono=? AND completo=1 AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM voto_anexos WHERE arquivo_id=arquivos.id)").bind(+url.slice(8), c.get('u').id).first();
+      const f = await c.env.DB.prepare("SELECT nome FROM arquivos WHERE id=? AND dono=? AND completo=1 AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM autos_acautelados WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM voto_anexos WHERE arquivo_id=arquivos.id)").bind(+url.slice(8), c.get('u').id).first();
       if (f) out.push([titulo || f.nome, url]);
     }
   }
@@ -132,6 +132,11 @@ let tabNotif;
 // Colunas novas de processos (criadas na primeira requisição depois do deploy): localizacao (origem, padrão DF) e prevencao (possível prevenção apontada)
 let tabLoc = null;
 const COLUNAS_PROC = [['localizacao', "TEXT NOT NULL DEFAULT 'DF'"], ['prevencao', 'TEXT']];
+let tabAutos = null;
+const garanteAutos = db => tabAutos ||= db.batch([
+  db.prepare('CREATE TABLE IF NOT EXISTS autos_acautelados(id INTEGER PRIMARY KEY AUTOINCREMENT, ministro_id INTEGER NOT NULL REFERENCES ministros(id), processo_id INTEGER NOT NULL REFERENCES processos(id) ON DELETE CASCADE, titulo TEXT NOT NULL, descricao TEXT, url TEXT NOT NULL, criado TEXT NOT NULL, por TEXT)'),
+  db.prepare('CREATE INDEX IF NOT EXISTS ix_autos_min ON autos_acautelados(ministro_id, processo_id)'),
+]).catch(e => { tabAutos = null; throw e; });
 const garanteLocal = db => tabLoc ||= (async () => {
   const tem = async () => new Set((await db.prepare('PRAGMA table_info(processos)').all()).results.map(x => x.name));
   for (const [col, def] of COLUNAS_PROC) {
@@ -175,7 +180,7 @@ app.use('*', async (c, next) => {
   if (c.req.method === 'POST') { const o = c.req.header('origin'); if (!o || new URL(o).host !== url.host) return c.text('Requisição recusada.', 403); }
   await garanteInst(c.env.DB);
   await garanteBot(c.env.DB);
-  await garanteLocal(c.env.DB);
+  await garanteLocal(c.env.DB); await garanteAutos(c.env.DB);
   const tok = getCookie(c, 'sid'); let s = tok && c.env.SESSION_SECRET && !url.pathname.startsWith('/foto/') ? await confere(tok, c.env.SESSION_SECRET) : null;
   // Sessão de acesso institucional (login e senha): vale só enquanto o acesso estiver ativo, com a mesma versão (trocar a senha derruba as sessões)
   if (s && s.inst) { const ok = await c.env.DB.prepare('SELECT 1 FROM institucionais i JOIN perfis p ON p.id=i.perfil_id WHERE i.perfil_id=? AND i.ativo=1 AND i.ver=? AND p.discord_id=?').bind(s.inst, s.ver, s.id).first(); if (!ok) s = null; }
@@ -490,7 +495,7 @@ app.post('/upload/iniciar', async c => {
   if (BLOQ.test(nome)) return c.json({ erro: 'Este tipo de arquivo não é permitido.' }, 400);
   // limpa envios abandonados (não anexados a nenhum andamento nem a nenhum voto, com mais de 1 dia)
   await garanteSessoes(db);
-  const corte = new Date(Date.now() - 864e5).toISOString(), sem = "criado<? AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM voto_anexos WHERE arquivo_id=arquivos.id)";
+  const corte = new Date(Date.now() - 864e5).toISOString(), sem = "criado<? AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM autos_acautelados WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM voto_anexos WHERE arquivo_id=arquivos.id)";
   await db.batch([db.prepare(`DELETE FROM arquivo_partes WHERE arquivo_id IN (SELECT id FROM arquivos WHERE ${sem})`).bind(corte), db.prepare(`DELETE FROM arquivos WHERE ${sem}`).bind(corte)]);
   const r = await db.prepare('INSERT INTO arquivos(nome,mime,tamanho,dono,criado) VALUES(?,?,?,?,?)').bind(nome, mimeDe(nome), tam, u.id, agora()).run();
   return c.json({ id: r.meta.last_row_id, parte: PARTE });
@@ -521,6 +526,8 @@ async function arquivoDoProcesso(c, id) {
   const db = c.env.DB; await garanteArquivos(db);
   const r = await db.prepare("SELECT f.nome AS arq_nome, f.mime, f.tamanho, a.titulo AS anexo_titulo, 0 AS de_voto, p.* FROM arquivos f JOIN anexos a ON a.url='arquivo:'||f.id JOIN andamentos d ON d.id=a.andamento_id JOIN processos p ON p.id=d.processo_id WHERE f.id=? AND f.completo=1").bind(id).first();
   if (r) return r;
+  const au = await db.prepare("SELECT f.nome AS arq_nome, f.mime, f.tamanho, a.titulo AS anexo_titulo, 0 AS de_voto, a.ministro_id AS auto_min, p.* FROM arquivos f JOIN autos_acautelados a ON a.url='arquivo:'||f.id JOIN processos p ON p.id=a.processo_id WHERE f.id=? AND f.completo=1").bind(id).first();
+  if (au) return au;
   await garanteSessoes(db);
   return db.prepare("SELECT f.nome AS arq_nome, f.mime, f.tamanho, a.titulo AS anexo_titulo, 1 AS de_voto, p.* FROM arquivos f JOIN voto_anexos a ON a.arquivo_id=f.id JOIN pauta i ON i.id=a.pauta_id JOIN processos p ON p.id=i.processo_id WHERE f.id=? AND f.completo=1").bind(id).first();
 }
@@ -529,7 +536,9 @@ app.get('/arquivo/:id', async c => {
   const r = await arquivoDoProcesso(c, id);
   if (!r) return pagina(c, 'Arquivo não encontrado', 'Arquivo', html`<div class="cd">Arquivo não encontrado.</div>`, 404);
   // Voto em sessão virtual: mesma regra da tela do voto (partes, relatoria, presidência e administração, e também os demais ministros)
-  if (!(podeVer(u, r) || (r.de_voto && u && (u.ministro || u.admin)))) return pagina(c, 'Acesso restrito', 'Arquivo', html`<div class="cd"><h2>Acesso restrito</h2><p>O conteúdo deste processo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a></div>`, 403);
+  // Autos acautelados: só o gabinete a que foram entregues e a administração (nem as partes nem os outros ministros)
+  if (r.auto_min) { if (!(u && (u.admin || (u.ministro && u.ministro.id === r.auto_min)))) return pagina(c, 'Acesso restrito', 'Arquivo', html`<div class="cd"><h2>Acesso restrito</h2><p>Este arquivo está acautelado no gabinete e só pode ser visto pelo(a) ministro(a) e pela administração.</p></div>`, 403); }
+  else if (!(podeVer(u, r) || (r.de_voto && u && (u.ministro || u.admin)))) return pagina(c, 'Acesso restrito', 'Arquivo', html`<div class="cd"><h2>Acesso restrito</h2><p>O conteúdo deste processo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p><a class="bs" href="/processo/${r.numero}">Voltar ao processo</a></div>`, 403);
   const m = r.mime, pdf = m === 'application/pdf', n = nPartes(r.tamanho), db = c.env.DB;
   // O que o navegador sabe mostrar abre na hora; o resto é baixado.
   const inline = !c.req.query('baixar') && (pdf || /^(image\/(jpeg|png|gif|webp)|text\/plain|audio\/|video\/)/.test(m));
@@ -951,6 +960,58 @@ app.post('/processo/:n/andamento/:id/nome', async c => {
   await log(c, 'corrigiu nome de movimentação', `${a.classe} ${NUM(a.numero)}: mov. ${a.seq}: “${a.titulo}” → “${novo}”`);
   return volta(c, '/processo/' + n, `Nome da movimentação ${a.seq} corrigido.`);
 });
+// ---------- Autos acautelados no gabinete (galeria por processo) ----------
+const domDe = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
+const capaAuto = a => {
+  const arq = /^arquivo:(\d+)$/.exec(a.url), href = arq ? '/arquivo/' + arq[1] : a.url;
+  if (!arq) return html`<a class="gc-capa gc-link" href="${href}" target="_blank" rel="noopener noreferrer"><b>🔗</b><span>${domDe(a.url)}</span></a>`;
+  const m = a.mime || '', ext = (/\.([A-Za-z0-9]{1,5})$/.exec(a.arq_nome || '') || [, 'ARQ'])[1].toUpperCase();
+  if (m === 'application/pdf') return html`<a class="gc-capa gc-pdf" href="${href}" target="_blank" rel="noopener" data-capa="${href}"><span>PDF</span></a>`;
+  if (/^image\/(jpeg|png|gif|webp)$/.test(m)) return html`<a class="gc-capa" href="${href}" target="_blank" rel="noopener"><img src="${href}" loading="lazy" alt="${a.titulo}"></a>`;
+  return html`<a class="gc-capa gc-ext" href="${href}?baixar=1" rel="noopener"><b>${ext}</b><span>baixar</span></a>`;
+};
+const QAUTOS = "SELECT a.*, p.numero, p.classe, p.assunto, p.localizacao, m.nome AS gab, f.mime, f.nome AS arq_nome FROM autos_acautelados a JOIN processos p ON p.id=a.processo_id JOIN ministros m ON m.id=a.ministro_id LEFT JOIN arquivos f ON a.url='arquivo:'||f.id";
+// Galeria: um bloco por processo, cada arquivo/link num cartão com capa (a 1ª página, no caso de PDF)
+const galeria = (itens, adm) => {
+  const por = new Map(); for (const a of itens) { const k = (adm ? a.ministro_id + ':' : '') + a.processo_id; if (!por.has(k)) por.set(k, []); por.get(k).push(a); }
+  return html`${[...por.values()].map(l => html`<div class="cd"><h2><a href="/processo/${l[0].numero}">${PROC(l[0])}</a>${adm ? html` <small>— gabinete: ${MIN(l[0].gab)}</small>` : ''}</h2><p class="nt">${l[0].assunto}</p><div class="ga">${l.map(a => html`<div class="gc">${capaAuto(a)}<div class="gc-t">${a.titulo}</div><div class="gc-s">${a.descricao ? a.descricao + ' · ' : ''}${quandoRp(a.criado)}</div>${adm ? html`<form method="post" action="/admin/autos/${a.id}/remover" data-confirma="Remover este item dos autos acautelados?"><button class="bs">Remover</button></form>` : ''}</div>`)}</div></div>`)}`;
+};
+app.get('/gabinete/autos', async c => {
+  const u = c.get('u'); if (!u) return c.redirect('/login');
+  if (u.admin) return c.redirect('/admin/autos');
+  if (!u.ministro) return falha(c, 'Esta área é do gabinete dos ministros.');
+  await garanteArquivos(c.env.DB);
+  const itens = (await c.env.DB.prepare(QAUTOS + ' WHERE a.ministro_id=? ORDER BY p.numero DESC, a.id DESC').bind(u.ministro.id).all()).results;
+  return pagina(c, 'Autos acautelados', 'Gabinete', itens.length ? galeria(itens, false) : html`<div class="cd"><p class="vazio">Nenhum autos acautelado no gabinete.</p></div>`, 200, { js: ['/capas.js'] });
+});
+app.get('/admin/autos', async c => {
+  const db = c.env.DB; await garanteArquivos(db);
+  const mins = (await db.prepare('SELECT id, nome FROM ministros ORDER BY nome').all()).results;
+  const itens = (await db.prepare(QAUTOS + ' ORDER BY m.nome, p.numero DESC, a.id DESC').all()).results;
+  return pagina(c, 'Autos acautelados', 'Administração', html`<div class="cd"><h2>Acautelar autos no gabinete</h2><p class="nt">Os arquivos e links aparecem só para o(a) ministro(a) escolhido(a), separados por processo.</p><form method="post" action="/admin/autos/novo"><div class="gr"><label>Nº do processo<input name="processo" type="number" min="1" required></label><label>Gabinete<select name="ministro"><option value="">Relator(a) do processo</option>${mins.map(m => html`<option value="${m.id}">${MIN(m.nome)}</option>`)}</select></label></div><label>Observação (opcional)<input name="descricao" maxlength="200" placeholder="Ex.: mídia apreendida, volume 2"></label><span class="fl" style="margin-top:12px">Arquivos e links</span>${ANEXOS_UI}<button class="btn" style="margin-top:12px">Acautelar</button></form></div>${itens.length ? galeria(itens, true) : html`<div class="cd"><p class="vazio">Nada acautelado ainda.</p></div>`}`, 200, { js: ['/capas.js'] });
+});
+app.post('/admin/autos/novo', async c => {
+  const db = c.env.DB, b = await c.req.parseBody({ all: true }); await garanteArquivos(db);
+  const nv = parseInt(b.processo, 10), p = nv ? await db.prepare('SELECT * FROM processos WHERE numero=?').bind(nv).first() : null;
+  if (!p) return falha(c, 'Informe o número de um processo existente.');
+  const mid = parseInt(b.ministro, 10) || p.relator_id;
+  const m = mid ? await db.prepare('SELECT * FROM ministros WHERE id=?').bind(mid).first() : null;
+  if (!m) return falha(c, 'O processo ainda não tem relator(a): escolha o gabinete.');
+  const anx = await anexosDe(c, b); if (!anx.length) return falha(c, 'Anexe ao menos um arquivo ou link.');
+  const desc = txt(b.descricao, 200) || null, agoraIso = agora();
+  await db.batch(anx.map(([t, url]) => db.prepare('INSERT INTO autos_acautelados(ministro_id,processo_id,titulo,descricao,url,criado,por) VALUES(?,?,?,?,?,?,?)').bind(m.id, p.id, t, desc, url, agoraIso, c.get('u').nick)));
+  await log(c, 'acautelou autos', `${PROC(p)} → gabinete ${m.nome}: ${anx.map(x => x[0]).join('; ')}`);
+  return volta(c, '/admin/autos', `${anx.length} item(ns) acautelado(s) no gabinete ${MIN(m.nome)}.`);
+});
+app.post('/admin/autos/:id/remover', async c => {
+  const db = c.env.DB, a = await db.prepare('SELECT a.*, p.numero, p.classe, p.localizacao FROM autos_acautelados a JOIN processos p ON p.id=a.processo_id WHERE a.id=?').bind(parseInt(c.req.param('id'), 10)).first();
+  if (!a) return falha(c, 'Item não encontrado.');
+  const arq = /^arquivo:(\d+)$/.exec(a.url);
+  await db.batch([db.prepare('DELETE FROM autos_acautelados WHERE id=?').bind(a.id), ...(arq ? [db.prepare('DELETE FROM arquivo_partes WHERE arquivo_id=?').bind(+arq[1]), db.prepare('DELETE FROM arquivos WHERE id=?').bind(+arq[1])] : [])]);
+  await log(c, 'removeu autos acautelados', `${PROC(a)}: ${a.titulo}`);
+  return volta(c, '/admin/autos', 'Item removido.');
+});
+
 // ---------- Possível prevenção: distribuição feita pela administração ----------
 app.get('/admin/distribuicao', async c => {
   const db = c.env.DB;

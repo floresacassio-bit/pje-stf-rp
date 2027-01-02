@@ -91,7 +91,7 @@ const campoAnexo = (idc, atual) => html`<div class="anx-f"><span class="fl">${CL
 async function arquivoNovo(c, b) {
   const um = v => Array.isArray(v) ? v[v.length - 1] : v;
   const m = /^arquivo:(\d+)$/.exec(String(um(b.anexo_url) || '').trim()); if (!m) return null;
-  const f = await c.env.DB.prepare("SELECT id, nome FROM arquivos WHERE id=? AND dono=? AND completo=1 AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM voto_anexos WHERE arquivo_id=arquivos.id)").bind(+m[1], c.get('u').id).first();
+  const f = await c.env.DB.prepare("SELECT id, nome FROM arquivos WHERE id=? AND dono=? AND completo=1 AND NOT EXISTS(SELECT 1 FROM anexos WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM autos_acautelados WHERE url='arquivo:'||arquivos.id) AND NOT EXISTS(SELECT 1 FROM voto_anexos WHERE arquivo_id=arquivos.id)").bind(+m[1], c.get('u').id).first();
   return f ? { id: f.id, titulo: String(um(b.anexo_titulo) || '').replace(/\|/g, '').trim().slice(0, 120) || f.nome.replace(/\.[^.]+$/, '') } : null;
 }
 // Comandos (para db.batch) que gravam, trocam ou removem o anexo de um voto. Apaga o arquivo antigo junto.
