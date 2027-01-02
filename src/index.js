@@ -7,6 +7,7 @@ import { registraSessoes, garanteSessoes, fotosMap, fotoImg, votosPendentes, pau
 import { registraDespacho, processosComDoc, garanteDocs } from './despacho.js';
 import { registraComunicacoes } from './comunicacoes.js';
 import { registraExportar, menuExportar } from './exportar.js';
+import { garanteConclusos, concluiStmts, baixaStmt, atoDoRelator, abertoDe, contaConclusos, tagConcluso, caixaSecretaria, registraConclusos, RESP_SECRETARIA, TIT_CONCLUSOS } from './conclusos.js';
 import { botDepois, garanteBot, cardDm, registraBot, entregaFila, avisaPrevencao, cfgGet, cfgSet } from './bot.js';
 import { pubDepois, publica, registraPub, pubDoProcesso, celulaDiscord, apagaPostDiscord } from './publica.js';
 import { prefixo, bancoTeste, existeTeste, criaTeste, apagaTeste } from './sandbox.js';
@@ -180,7 +181,7 @@ app.use('*', async (c, next) => {
   if (c.req.method === 'POST') { const o = c.req.header('origin'); if (!o || new URL(o).host !== url.host) return c.text('Requisição recusada.', 403); }
   await garanteInst(c.env.DB);
   await garanteBot(c.env.DB);
-  await garanteLocal(c.env.DB); await garanteAutos(c.env.DB);
+  await garanteLocal(c.env.DB); await garanteAutos(c.env.DB); await garanteConclusos(c.env.DB);
   const tok = getCookie(c, 'sid'); let s = tok && c.env.SESSION_SECRET && !url.pathname.startsWith('/foto/') ? await confere(tok, c.env.SESSION_SECRET) : null;
   // Sessão de acesso institucional (login e senha): vale só enquanto o acesso estiver ativo, com a mesma versão (trocar a senha derruba as sessões)
   if (s && s.inst) { const ok = await c.env.DB.prepare('SELECT 1 FROM institucionais i JOIN perfis p ON p.id=i.perfil_id WHERE i.perfil_id=? AND i.ativo=1 AND i.ver=? AND p.discord_id=?').bind(s.inst, s.ver, s.id).first(); if (!ok) s = null; }
@@ -190,7 +191,7 @@ app.use('*', async (c, next) => {
     // com a identidade do Discord (sem cadastro) e sem perfil de advogado/ministro.
     // Acesso institucional (login e senha) nunca é administrador, mesmo que o perfil esteja ligado a um ID de admin.
     const ehAdmin = !s.inst && isAdmin(c.env, s.id), modo = ehAdmin && !!s.adm;
-    u = { id: s.id, nick: s.nome, nome: s.nome, ehAdmin, admin: modo, oab: !!s.oab, perfis: [], ministro: null, pendente: false, naoLidas: 0, teste: null, hab: new Map() };
+    u = { id: s.id, nick: s.nome, nome: s.nome, ehAdmin, admin: modo, oab: !!s.oab, perfis: [], ministro: null, pendente: false, naoLidas: 0, conclusos: 0, teste: null, hab: new Map() };
     const como = ehAdmin && !modo && typeof s.como === 'string' ? /^(adv|min):(\d+)$/.exec(s.como) : null;
     if (como && prefixo(s.id) && !/^\/(modo-teste\/sair|sair)$/.test(url.pathname)) {
       // Modo de teste isolado: daqui em diante todo acesso ao banco vai para a cópia temporária do administrador
@@ -205,7 +206,7 @@ app.use('*', async (c, next) => {
       if (como[1] === 'adv') { const x = await perfilCom(c.env.DB, +como[2]); if (x) { u.perfis = [x]; u.nome = x.nome; u.teste = { tipo: 'adv', nome: x.nome }; await carregaHab(c.env.DB, u); } }
       else { const x = await c.env.DB.prepare('SELECT * FROM ministros WHERE id=?').bind(+como[2]).first(); if (x) { u.ministro = x; u.nome = x.nome; u.teste = { tipo: 'min', nome: MIN(x.nome) }; } }
     }
-    if (u.teste) { if (c.req.method === 'GET' && !/^\/(upload|arquivo\/)/.test(url.pathname)) { try { u.naoLidas = await contaNaoLidas(c.env.DB, u); } catch { u.naoLidas = 0; } } }
+    if (u.teste) { if (c.req.method === 'GET' && !/^\/(upload|arquivo\/)/.test(url.pathname)) { try { u.naoLidas = await contaNaoLidas(c.env.DB, u); } catch { u.naoLidas = 0; } if (u.ministro) { try { u.conclusos = await contaConclusos(c.env.DB, u.ministro.id); } catch { u.conclusos = 0; } } } }
     else if (!modo) {
       // Acesso institucional: só o perfil ao qual o login pertence (nunca os outros perfis ou o gabinete do mesmo ID do Discord)
       u.perfis = s.inst ? (await c.env.DB.prepare(PERFIL_SQL + ' WHERE p.id=?').bind(s.inst).all()).results : (await c.env.DB.prepare(PERFIL_SQL + ' WHERE p.discord_id=?').bind(s.id).all()).results;
@@ -217,6 +218,7 @@ app.use('*', async (c, next) => {
       // Precisa concluir o cadastro interno (nome e OAB)?
       u.pendente = u.perfis.some(x => !x.npc && !oabOk(x.oab)) || (!u.ehAdmin && !u.ministro && !u.perfis.length);
       if (!u.pendente && c.req.method === 'GET' && !/^\/(upload|arquivo\/)/.test(url.pathname)) { try { u.naoLidas = await contaNaoLidas(c.env.DB, u); } catch { u.naoLidas = 0; } }
+      if (u.ministro && c.req.method === 'GET' && !/^\/(upload|arquivo\/)/.test(url.pathname)) { try { u.conclusos = await contaConclusos(c.env.DB, u.ministro.id); } catch { u.conclusos = 0; } }
     }
   }
   c.set('u', u);
@@ -395,8 +397,9 @@ app.get('/processo/:n', async c => {
   const p = await db.prepare('SELECT p.*,m.nome AS relator FROM processos p LEFT JOIN ministros m ON m.id=p.relator_id WHERE p.numero=?').bind(n).first();
   if (!p) return pagina(c, 'Processo não encontrado', 'Processo', html`<div class="cd">Processo não encontrado.</div>`, 404);
   const ver = podeVer(u, p), titulo = PROC(p);
+  const cc = await abertoDe(db, p.id);
   let lib0 = null;
-  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${quandoRp(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${p.relator ? MIN(p.relator) : html`<i>a distribuir</i>`}</div>${pendentePrev(p, u)}${extra}</div>`;
+  const topo = (extra = '') => html`<div class="ph"><div style="font-size:12px">${nomeClasse(p.classe).toUpperCase()} – Autuado em ${quandoRp(p.autuado_em)}</div><h1 style="margin:2px 0 8px;font-size:26px">${titulo}</h1>${sigiloTag(p.sigilo)}${etiquetas(p)}${tag(p.situacao.toUpperCase(), 'b')}${tagConcluso(cc)}${lib0 ? tag(lib0.tipo === 'referendo' ? 'REFERENDO DE CAUTELAR' : 'LIBERADO PARA JULGAMENTO', 'g') : ''}<div style="margin-top:8px">Relator(a): ${p.relator ? MIN(p.relator) : html`<i>a distribuir</i>`}</div>${pendentePrev(p, u)}${u && u.admin && ver && p.relator_id ? caixaSecretaria(p, cc) : ''}${extra}</div>`;
   const OPC = { h1: '', crumb: titulo };
   if (!ver) return pagina(c, titulo, 'Processo', html`${topo()}<div class="cd"><h2>Processo em ${p.sigilo === 'absoluto' ? 'sigilo absoluto' : 'segredo de justiça'}</h2><p>O conteúdo é restrito às partes, aos advogados habilitados, à relatoria, à presidência e à administração.</p></div>`, 200, OPC);
   const partes = (await db.prepare('SELECT * FROM partes WHERE processo_id=? ORDER BY id').bind(p.id).all()).results;
@@ -419,7 +422,7 @@ app.get('/processo/:n', async c => {
     // Movimentação de ministro com arquivo (feita fora do editor do site, ex.: acórdão em PDF): aparece como o despacho, com botão que leva o nome da movimentação, e não como "Ver anexo(s)" de parte
     const comoDoc = ax.length > 0 && !docs.has(a.id) && /\|(Ministro|Ministra|Relator|Relatora|Presidente do STF)$/.test(a.responsavel || '');
     const botoes = comoDoc ? html`<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${ax.map((x, j) => html`<a class="bs bdoc" href="${/^arquivo:\d+$/.test(x.url) ? '/arquivo/' + x.url.slice(8) : x.url}" target="_blank" rel="noopener${/^arquivo:/.test(x.url) ? '' : ' noreferrer'}"${/^arquivo:/.test(x.url) ? raw(' data-arq') : ''}>${ico('arq')}<span>${nomeDoc(a.titulo)}${j ? ' (anexo ' + (j + 1) + ')' : ''}</span></a>`)}</div>` : '';
-    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${a.seq}</td><td>${quandoRp(a.quando)}</td><td><span class="ev">${a.titulo}</span><br>${a.descricao || ''}${docs.has(a.id) ? html`<div style="margin-top:6px"><a class="bs bdoc" href="/processo/${p.numero}/documento/${a.seq}">${ico('arq')}<span>${nomeDoc(a.titulo)}</span></a></div>` : a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}${comoDoc ? botoes : ax.length ? html`<div class="vanx-w"><button type="button" class="vanx" data-sub="${a.id}" aria-expanded="false">Ver anexo(s)</button></div>` : ''}</td><td>${respHtml(a.responsavel, p.relator)}</td>${eAdm ? html`<td class="ac"><details class="cn"><summary>Corrigir nome</summary><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/nome"><input name="titulo" value="${a.titulo}" maxlength="120" required aria-label="Novo nome da movimentação ${a.seq}"><button class="bs">Salvar</button></form></details>${celulaDiscord(a, pubMap.get(a.id), p)}<form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${(comoDoc ? [] : ax).map((x, j) => html`<tr class="sub" data-m="${a.id}" hidden><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
+    return html`<tr class="${i % 2 ? 'z' : ''}"><td class="sq">${a.seq}</td><td>${quandoRp(a.quando)}</td><td><span class="ev ${/^CONCLUSO/.test(a.titulo) ? 'ev-c' : ''}">${a.titulo}</span><br>${/^CONCLUSO/.test(a.titulo) ? (a.descricao || '').replace(/^URGENTE\.\s*/, '⚠ URGENTE. ') : a.descricao || ''}${docs.has(a.id) ? html`<div style="margin-top:6px"><a class="bs bdoc" href="/processo/${p.numero}/documento/${a.seq}">${ico('arq')}<span>${nomeDoc(a.titulo)}</span></a></div>` : a.conteudo ? html`<details class="mm"><summary>Ver conteúdo</summary><div class="ct">${raw(limpa(a.conteudo))}</div></details>` : ''}${comoDoc ? botoes : ax.length ? html`<div class="vanx-w"><button type="button" class="vanx" data-sub="${a.id}" aria-expanded="false">Ver anexo(s)</button></div>` : ''}</td><td>${respHtml(a.responsavel, p.relator)}</td>${eAdm ? html`<td class="ac"><details class="cn"><summary>Corrigir nome</summary><form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/nome"><input name="titulo" value="${a.titulo}" maxlength="120" required aria-label="Novo nome da movimentação ${a.seq}"><button class="bs">Salvar</button></form></details>${celulaDiscord(a, pubMap.get(a.id), p)}<form class="il" method="post" action="/processo/${p.numero}/andamento/${a.id}/excluir" data-confirma="Excluir a movimentação ${a.seq} (${a.titulo})? Os arquivos dela também serão apagados e as movimentações seguintes serão renumeradas."><button class="bl">Excluir</button></form></td>` : ''}</tr>${(comoDoc ? [] : ax).map((x, j) => html`<tr class="sub" data-m="${a.id}" hidden><td class="sq">${a.seq}.${j + 1}</td>${vazio}<td>${/^arquivo:\d+$/.test(x.url) ? html`Arquivo: <a href="/arquivo/${x.url.slice(8)}" target="_blank" rel="noopener" data-arq>${x.titulo}</a>` : html`Link: <a href="${x.url}" target="_blank" rel="noopener noreferrer">${x.titulo}</a>`}</td>${vazio}${eAdm ? vazio : ''}</tr>`)}`;
   });
   // Ferramentas por perfil
   const eRel = u && u.ministro && (u.ministro.id === p.relator_id);
@@ -474,8 +477,10 @@ app.post('/processo/:n/movimentar', async c => {
   else if (perfil) { titulo = livre || 'PETIÇÃO'; resp = RESP(perfil.nome, perfil.funcao || 'Advogado'); }
   else return c.text('Acesso negado.', 403);
   if (!titulo) return falha(c, 'Informe o título da movimentação.');
+  if (/^CONCLUSO/.test(titulo)) return falha(c, 'Os conclusos não são movimentação comum: a Secretaria Judiciária (administração) usa a opção “Fazer conclusos”.');
   const anx = await anexosDe(c, b);
   const r = { id: (await mov(db, p.id, titulo, desc, resp, limpa(b.conteudo || '')).run()).meta.last_row_id };
+  if (eRel || atoDoRelator(titulo)) await baixaStmt(db, p.id, 'relator').run();   // o(a) relator(a) agiu: saem dos conclusos
   const ax = salvaAnexos(db, r.id, anx); if (ax.length) await db.batch(ax);
   await logTeste(c, 'movimentou', `${p.classe} ${NUM(p.numero)}: ${titulo}`);
   if (u.admin) await log(c, 'movimentou', `${p.classe} ${NUM(p.numero)}: ${titulo} (como ${resp.replace('|', ', ')})`);
@@ -613,7 +618,7 @@ async function autuar(c, perfil, b, adm) {
     ...salvaAnexos(db, a1.id, anx),
     mov(db, p.id, 'TRIAGEM CONCLUÍDA', 'Dados obrigatórios validados. Processo autuado sob segredo de justiça.', 'SISTEMA PJe'),
     prev ? mov(db, p.id, TIT_PREVENCAO, `Possível prevenção apontada pela parte${refPrev ? ': ' + refPrev : ''}. O processo será distribuído pela administração depois da análise da prevenção.`, 'SISTEMA PJe') : rel ? mov(db, p.id, 'DISTRIBUÍDO POR SORTEIO', 'Relator(a): ' + MIN(rel.nome) + '.', 'SISTEMA PJe') : mov(db, p.id, 'AGUARDANDO DISTRIBUIÇÃO', 'Não há ministros ativos para o sorteio.', 'SISTEMA PJe'),
-    ...(rel ? [mov(db, p.id, 'CONCLUSOS AO(À) RELATOR(A)', null, 'SISTEMA PJe')] : []),
+    ...(rel ? concluiStmts(db, mov, { processoId: p.id, ministroId: rel.id, urgente: b.liminar === '1', resp: 'SISTEMA PJe' }) : []),
   ]);
   if (prev && !(c.get('u') && c.get('u').teste)) {
     const av = await db.prepare('SELECT id FROM andamentos WHERE processo_id=? AND titulo=? ORDER BY id DESC LIMIT 1').bind(p.id, TIT_PREVENCAO).first();
@@ -632,7 +637,7 @@ app.post('/protocolar', async c => {
 
 // ---------- Administração ----------
 const adm = async (c, next) => { const u = c.get('u'); if (u && u.admin) return next(); if (u && u.teste) return falha(c, 'Saia do modo de teste (botão no menu lateral) para acessar a administração.'); if (u && u.ehAdmin) return falha(c, 'Entre no modo administrativo pelo botão “Acesso administrativo” do menu lateral.'); return c.text('Acesso restrito à administração.', 403); };
-app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/prevencao/*', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/excluir-processo', adm); app.use('/processo/:n/andamento/:id/nome', adm); app.use('/processo/:n/andamento/:id/discord', adm);
+app.use('/admin', adm); app.use('/admin/*', adm); app.use('/processo/:n/retificar', adm); app.use('/processo/:n/redistribuir', adm); app.use('/processo/:n/prevencao/*', adm); app.use('/processo/:n/conclusos', adm); app.use('/processo/:n/conclusos/*', adm); app.use('/processo/:n/habilitar', adm); app.use('/processo/:n/habilitacao/:id/remover', adm); app.use('/processo/:n/andamento/:id/excluir', adm); app.use('/processo/:n/excluir-processo', adm); app.use('/processo/:n/andamento/:id/nome', adm); app.use('/processo/:n/andamento/:id/discord', adm);
 // ---------- Modo de teste: o administrador vê o site como advogado ou ministro ----------
 const ADV_TESTE = 'teste-advogado';
 app.get('/admin/teste', async c => {
@@ -1043,7 +1048,7 @@ app.post('/processo/:n/prevencao/reconhecer', async c => {
   if (r.meta && r.meta.changes === 0) return falha(c, 'O processo já foi distribuído por outra pessoa.');
   await db.batch([
     mov(db, p.id, 'DISTRIBUÍDO POR PREVENÇÃO', `Relator(a): ${MIN(pv.relator)}, por prevenção ao processo ${PROC(pv)}.`, 'SISTEMA PJe'),
-    mov(db, p.id, 'CONCLUSOS AO(À) RELATOR(A)', null, 'SISTEMA PJe'),
+    ...concluiStmts(db, mov, { processoId: p.id, ministroId: pv.relator_id, urgente: !!p.liminar, resp: 'SISTEMA PJe' }),
   ]);
   await log(c, 'reconheceu prevenção', `${p.classe} ${NUM(p.numero)} → prevento ${PROC(pv)}; relator(a): ${pv.relator}`);
   return volta(c, '/processo/' + n, 'Prevenção reconhecida: o processo foi distribuído ao(à) relator(a) do prevento.');
@@ -1060,7 +1065,7 @@ app.post('/processo/:n/prevencao/afastar', async c => {
   await db.batch([
     mov(db, p.id, 'PREVENÇÃO AFASTADA', 'A administração afastou a possível prevenção; o processo segue para sorteio.', 'SISTEMA PJe'),
     mov(db, p.id, 'DISTRIBUÍDO POR SORTEIO', 'Relator(a): ' + MIN(rel.nome) + '.', 'SISTEMA PJe'),
-    mov(db, p.id, 'CONCLUSOS AO(À) RELATOR(A)', null, 'SISTEMA PJe'),
+    ...concluiStmts(db, mov, { processoId: p.id, ministroId: rel.id, urgente: !!p.liminar, resp: 'SISTEMA PJe' }),
   ]);
   await log(c, 'afastou prevenção', `${p.classe} ${NUM(p.numero)} → sorteado: ${rel.nome}`);
   return volta(c, '/processo/' + n, 'Prevenção afastada: processo sorteado.');
@@ -1070,12 +1075,14 @@ app.post('/processo/:n/redistribuir', async c => {
   const p = await db.prepare('SELECT * FROM processos WHERE numero=?').bind(n).first(), m = await db.prepare('SELECT * FROM ministros WHERE id=?').bind(b.ministro).first();
   if (!p || !m) return falha(c, 'Processo ou ministro não encontrado.');
   const j = txt(b.justificativa, 300); if (!j) return falha(c, 'Informe a justificativa.');
-  await db.batch([db.prepare('UPDATE processos SET relator_id=? WHERE id=?').bind(m.id, p.id), mov(db, p.id, 'REDISTRIBUÍDO', `Novo relator(a): ${MIN(m.nome)}. Justificativa: ${j}`, 'SISTEMA PJe')]);
+  const cc = await abertoDe(db, p.id);   // se os autos estavam conclusos ao relator anterior, passam a estar conclusos ao novo
+  await db.batch([db.prepare('UPDATE processos SET relator_id=? WHERE id=?').bind(m.id, p.id), mov(db, p.id, 'REDISTRIBUÍDO', `Novo relator(a): ${MIN(m.nome)}. Justificativa: ${j}`, 'SISTEMA PJe'), ...(cc ? [db.prepare('UPDATE conclusos SET ministro_id=? WHERE id=?').bind(m.id, cc.id), mov(db, p.id, TIT_CONCLUSOS, (cc.urgente ? 'URGENTE. ' : '') + 'Autos conclusos ao(à) novo(a) relator(a), por redistribuição.', RESP_SECRETARIA)] : [])]);
   await log(c, 'redistribuiu', `${p.classe} ${NUM(p.numero)} → ${m.nome}: ${j}`); return volta(c, '/processo/' + n, 'Processo redistribuído.');
 });
 
 registraSessoes(app, { falha, volta, txt, mov, log, podeVer, agora });
 registraDespacho(app, { volta, mov, log, podeVer });
+registraConclusos(app, { falha, volta, log, mov, quandoRp });
 registraComunicacoes(app, { volta, mov, log });
 registraBot(app, { volta, log });
 registraPub(app, { volta, log, falha });

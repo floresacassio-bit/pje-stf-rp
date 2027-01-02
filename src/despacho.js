@@ -1,3 +1,4 @@
+import { baixaStmt } from './conclusos.js';
 import { html, raw, fmt, limpa, limpaDoc } from './util.js';
 import { dataRP } from '../public/tempo.js';
 import { ehCom, estadoComOk, docComHtml, cssComPagina } from './comdoc.js';
@@ -223,6 +224,7 @@ ${barra(dados)}
     await db.batch([
       db.prepare('INSERT INTO documentos(andamento_id,processo_id,tipo,estado,criado) VALUES(?,?,?,?,?)').bind(id, p.id, titulo, JSON.stringify(est), new Date().toISOString()),
       db.prepare("DELETE FROM rascunhos WHERE processo_id=? AND ministro_id=? AND tipo='despacho'").bind(p.id, p.relator_id || 0),
+      baixaStmt(db, p.id, 'relator'),   // o(a) relator(a) despachou: saem dos conclusos
     ]);
     if (u.admin) await log(c, 'publicou documento', `${p.classe} ${NUM(p.numero)}: ${titulo} (como relator)`);
     else if (u.teste) await log(c, 'teste: publicou documento', `${u.teste.nome} — ${p.classe} ${NUM(p.numero)}: ${titulo}`);

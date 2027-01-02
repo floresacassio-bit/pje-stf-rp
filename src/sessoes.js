@@ -1,3 +1,4 @@
+import { baixaStmt } from './conclusos.js';
 import { html, raw, fmt, limpa } from './util.js';
 import { registraAta } from './ata.js';
 import { registraVotos, folhaVoto, podeVoto, votosFormatados } from './votos.js';
@@ -275,6 +276,7 @@ export function registraSessoes(app, d) {
         mov(db, p.id, ref ? 'MEDIDA CAUTELAR SUBMETIDA A REFERENDO DO PLENÁRIO' : 'LIBERADO PARA JULGAMENTO PELO PLENÁRIO',
           (ref ? 'O(A) relator(a) submeteu a medida cautelar ao referendo do Plenário. A presidência a incluirá em pauta com prioridade.' : 'O(A) relator(a) pediu dia para julgamento. O processo está apto a ser incluído em pauta pela presidência.')
           + (obs ? ' Observação: ' + obs : '') + (u.ministro && u.ministro.id === rel.id ? '' : ' Lançado em nome do(a) relator(a).'), atorRel(rel)),
+        baixaStmt(db, p.id, 'relator'),   // liberou para julgamento: saem dos conclusos
       ]);
     } catch { return falha(c, 'Este processo já está liberado para julgamento.'); }
     await aud(c, ref ? 'submeteu a referendo' : 'liberou para julgamento', `${p.classe} ${NUM(p.numero)} (relator(a) ${MIN(rel.nome)})`, !(u.ministro && u.ministro.id === rel.id));

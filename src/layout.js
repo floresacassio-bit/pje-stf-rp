@@ -185,7 +185,7 @@ export const papel = u => u.admin ? 'Administração' : [u.ministro ? (u.ministr
 function itensMenu(u) {
   if (!u) return [{ t: 'Consulta pública', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (u.admin) return [
-    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Autos acautelados', i: 'autos', h: '/admin/autos' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Publicações no Discord', i: 'chat', h: '/admin/discord' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
+    { g: 'Administração' }, { t: 'Painel', i: 'painel', h: '/admin' }, { t: 'Protocolar como autoridade', i: 'nova', h: '/admin/protocolar' }, { t: 'Ministros', i: 'gabinete', h: '/admin/ministros' }, { t: 'Advogados', i: 'usuarios', h: '/admin/advogados' }, { t: 'Autoridades e logins', i: 'escudo', h: '/admin/autoridades' }, { t: 'Sorteio de relator', i: 'raio', h: '/admin/sorteio' }, { t: 'Conclusos (Secretaria)', i: 'lista', h: '/admin/conclusos' }, { t: 'Autos acautelados', i: 'autos', h: '/admin/autos' }, { t: 'Bot do Discord', i: 'sino', h: '/admin/bot' }, { t: 'Publicações no Discord', i: 'chat', h: '/admin/discord' }, { t: 'Modo de teste', i: 'usuario', h: '/admin/teste' },
     { g: 'Consulta' }, { t: 'Pesquisa de processos', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' },
     { g: 'Sistema' }, { t: 'Log de auditoria', i: 'lista', h: '/admin/log' }, { t: 'Exportar backup', i: 'baixar', h: '/admin/backup' },
   ];
@@ -193,6 +193,7 @@ function itensMenu(u) {
   const adv = u.perfis.length > 0, min = !!u.ministro;
   const l = [{ g: 'Geral' }, { t: 'Início', i: 'inicio', h: '/' }, { t: 'Notificações', i: 'sino', h: '/notificacoes', n: u.naoLidas }, { t: 'Pesquisa', i: 'busca', h: '/pesquisa' }, { t: 'Sessões virtuais', i: 'sessao', h: '/sessoes' }];
   if (adv || min) l.push({ g: min && !adv ? 'Gabinete' : 'Processos' }, { t: min && !adv ? 'Processos do gabinete' : 'Meus processos', i: 'pasta', h: '/meus' });
+  if (min) l.push({ t: 'Autos conclusos', i: 'lista', h: '/gabinete/conclusos', n: u.conclusos, ln: 'pendentes' });
   if (min) l.push({ t: 'Pedidos de liminar', i: 'raio', h: '/meus?f=liminar' }, { t: 'Autos acautelados', i: 'autos', h: '/gabinete/autos' });
   if (adv) l.push({ t: 'Nova ação', i: 'nova', h: '/protocolar' });
   if (!adv && !min && u.ehAdmin) l.push({ g: 'Conta' }, { t: 'Cadastro de advogado', i: 'usuario', h: '/cadastro' });
@@ -203,7 +204,7 @@ export function pagina(c, titulo, sub, corpo, status = 200, opc = {}) {
   const u = c.get('u'), caminho = new URL(c.req.url).pathname, f = c.req.query('f') || '';
   const on = h => { const [pt, qs] = h.split('?'); return (pt === caminho || (pt === '/sessoes' && caminho.startsWith('/sessoes')) || (!u && caminho === '/' && pt === '/pesquisa')) && (qs ? qs === 'f=' + f : !f); };
   const itens = itensMenu(u);
-  const item = x => html`<a class="ni ${on(x.h) ? 'on' : ''}" href="${x.h}" title="${x.t}" ${on(x.h) ? raw('aria-current="page"') : ''}>${ico(x.i)}<span class="lb">${x.t}</span>${x.n ? html`<span class="nb" aria-label="${x.n} não lidas">${x.n > 99 ? '99+' : x.n}</span>` : ''}</a>`;
+  const item = x => html`<a class="ni ${on(x.h) ? 'on' : ''}" href="${x.h}" title="${x.t}" ${on(x.h) ? raw('aria-current="page"') : ''}>${ico(x.i)}<span class="lb">${x.t}</span>${x.n ? html`<span class="nb" aria-label="${x.n} ${x.ln || 'não lidas'}">${x.n > 99 ? '99+' : x.n}</span>` : ''}</a>`;
   // Itens agrupados por categoria (cada categoria é recolhível; o app.js guarda quais ficaram fechadas)
   const grupos = [];
   for (const x of itens) { if (x.g || !grupos.length) grupos.push({ g: x.g || '', l: [] }); if (!x.g) grupos[grupos.length - 1].l.push(x); }
